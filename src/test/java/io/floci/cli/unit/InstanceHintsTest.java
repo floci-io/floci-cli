@@ -161,6 +161,19 @@ class InstanceHintsTest {
     void aLoadHintWithoutAProfileStaysBare() throws Exception {
         assertTrue(run(new EnvCommand(new FakeDocker())).out().contains("eval \"$(floci env)\""));
     }
+
+    @Test
+    void awsEnvKeepsThePublishedPortAndLocalS3Hostname() throws Exception {
+        FakeDocker docker = new FakeDocker() {
+            @Override public Optional<ContainerInfo> inspectContainer(String name) {
+                return Optional.of(new ContainerInfo("id", name, "image", "running", "15366->4566/tcp"));
+            }
+        };
+        Run result = run(new EnvCommand(docker), "--container", "secondary");
+        assertEquals(0, result.exit(), result.err());
+        assertTrue(result.out().contains("AWS_ENDPOINT_URL='http://localhost.floci.io:15366'"), result.out());
+    }
+
     @Test
     void doctorPassesTheSelectorToCheckFixesInStructuredOutput() throws Exception {
         for (ProductProfile product : PRODUCTS) {

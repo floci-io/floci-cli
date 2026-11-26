@@ -24,10 +24,10 @@ public class EnvCommand implements Callable<Integer> {
     GlobalOptions global = new GlobalOptions();
 
     @Option(names = {"--host"},
-            description = "Hostname for the AWS endpoint URL (default: localhost.floci.io)",
-            defaultValue = "${FLOCI_HOST:-localhost.floci.io}",
+            description = {"Override the endpoint hostname (or set FLOCI_HOST).",
+                    "Default: selected host; localhost.floci.io for loopback."},
             paramLabel = "<host>")
-    String host;
+    String host = System.getenv("FLOCI_HOST");
 
     @Option(names = {"--region"},
             description = "AWS region (default: us-east-1)",
@@ -55,8 +55,7 @@ public class EnvCommand implements Callable<Integer> {
             return 2;
         }
         String effectiveEndpoint = global.resolvedEndpoint(docker, printer::warn);
-        int port = extractPort(effectiveEndpoint);
-        String endpointUrl = "http://" + host + ":" + port;
+        String endpointUrl = endpointUrl(effectiveEndpoint);
 
         Map<String, String> vars = new LinkedHashMap<>();
         vars.put("AWS_ENDPOINT_URL", endpointUrl);
@@ -77,12 +76,18 @@ public class EnvCommand implements Callable<Integer> {
         return 0;
     }
 
-    private int extractPort(String endpoint) {
-        try {
-            int port = URI.create(endpoint).getPort();
-            return port == -1 ? 4566 : port;
-        } catch (Exception e) {
-            return 4566;
+    private String endpointUrl(String endpoint) {
+        String exportHost = host;
+        if (exportHost == null) {
+            if (!GlobalOptions.isLoopback(endpoint)) return endpoint;
+            exportHost = "localhost.floci.io";
         }
+        URI uri = URI.create(endpoint);
+        String authority = (uri.getRawUserInfo() == null ? "" : uri.getRawUserInfo() + "@")
+                + exportHost + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
+        // Replace only the authority, retaining the scheme and the raw, possibly encoded suffix.
+        int authorityStart = endpoint.indexOf("://") + 3;
+        return endpoint.substring(0, authorityStart) + authority
+                + endpoint.substring(authorityStart + uri.getRawAuthority().length());
     }
 }
