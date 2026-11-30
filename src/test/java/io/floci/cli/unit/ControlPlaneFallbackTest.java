@@ -17,10 +17,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,8 +36,10 @@ class ControlPlaneFallbackTest {
     private static final String GCS_404 = "{\"error\":{\"code\":404,\"message\":\"object not found bucket=_floci name=health\"}}";
 
     private HttpServer server;
+    private ExecutorService executor;
     private final Map<String, Answer> routes = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final Map<String, Long> delaysMillis = new ConcurrentHashMap<>();
 
     @BeforeEach
     void start() throws Exception {
@@ -43,6 +48,14 @@ class ControlPlaneFallbackTest {
             String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
             requests.add(key);
             Answer answer = routes.getOrDefault(key, new Answer(404, ""));
+            Long delay = delaysMillis.get(key);
+            if (delay != null) {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             byte[] body = answer.body().getBytes(StandardCharsets.UTF_8);
             if (body.length == 0) {
                 exchange.sendResponseHeaders(answer.status(), -1);
@@ -55,12 +68,16 @@ class ControlPlaneFallbackTest {
             }
             exchange.close();
         });
+        // One thread per exchange, so a delayed answer the client gave up on does not hold the next.
+        executor = Executors.newCachedThreadPool();
+        server.setExecutor(executor);
         server.start();
     }
 
     @AfterEach
     void stop() {
         server.stop(0);
+        executor.shutdownNow();
     }
 
     private void route(String request, int status, String body) {
@@ -153,7 +170,8 @@ class ControlPlaneFallbackTest {
         assertEquals("0.11.0", client.health().version());
         client.resetState();
 
-        assertEquals(List.of("GET /_floci/health", "GET /_floci-gcp/health", "GET /_floci-gcp/health",
+        // The legacy answer that decided it is the health answer: it is not asked twice.
+        assertEquals(List.of("GET /_floci/health", "GET /_floci-gcp/health",
                 "POST /_floci-gcp/state/reset"), requests);
         assertTrue(client.usedLegacyFallback());
     }
@@ -171,6 +189,24 @@ class ControlPlaneFallbackTest {
         assertEquals(List.of("GET /_floci/health", "GET /_floci-gcp/health",
                 "GET /_floci/health", "GET /_floci-gcp/health"), requests);
         assertFalse(client.usedLegacyFallback());
+    }
+
+    /** The timeout bounds the whole health call: the legacy fallback gets only what is left. */
+    @ParameterizedTest
+    @ValueSource(ints = {404, 503})
+    void theLegacyFallbackSharesTheHealthTimeout(int contractStatus) {
+        route("GET /_floci/health", contractStatus, contractStatus == 404 ? GCS_404 : "Service Unavailable");
+        delaysMillis.put("GET /_floci/health", 500L);
+        routeLegacy(this, "/_floci-gcp");
+        delaysMillis.put("GET /_floci-gcp/health", 500L);
+        FlociHttpClient client = client(ProductProfile.GCP);
+
+        long started = System.nanoTime();
+        FlociException e = assertThrows(FlociException.class, () -> client.health(Duration.ofMillis(800)));
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertTrue(e.getMessage().contains("within 800 ms"), e.getMessage());
+        assertTrue(elapsedMillis < 1000, "took " + elapsedMillis + " ms");
     }
 
     // ---- aws and az: health cannot tell, so no probe -----------------------------------------
@@ -239,6 +275,18 @@ class ControlPlaneFallbackTest {
                 + " answered as floci-az, expected floci (aws)"), e.getMessage());
     }
 
+    /** Another emulator reporting itself DOWN is still another emulator, not a wait-until-timeout. */
+    @ParameterizedTest
+    @ValueSource(strings = {"aws", "gcp"})
+    void aDownAnswerNamingAnotherCloudIsTheWrongEmulator(String name) {
+        ProductProfile product = name.equals("aws") ? ProductProfile.AWS : ProductProfile.GCP;
+        route("GET /_floci/health", 503, "{\"status\":\"DOWN\",\"cloud\":\"oci\",\"problems\":[\"x\"]}");
+
+        WrongEmulatorException e = assertThrows(WrongEmulatorException.class, () -> client(product).health());
+
+        assertTrue(e.getMessage().contains("answered as floci-oci, expected " + product.emulatorName()), e.getMessage());
+    }
+
     /** The gcp probe checks it too, so a reset never reaches the wrong emulator. */
     @Test
     void theProbeRefusesAnotherCloudBeforeAnyReset() {
@@ -285,9 +333,11 @@ class ControlPlaneFallbackTest {
         assertEquals(List.of("GET /_floci/health"), requests);
     }
 
-    @Test
-    void doctorFailsWhenAnotherEmulatorAnswers() {
-        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"gcp\",\"services\":{}}");
+    @ParameterizedTest
+    @ValueSource(strings = {"UP", "DOWN"})
+    void doctorFailsWhenAnotherEmulatorAnswers(String state) {
+        route("GET /_floci/health", state.equals("UP") ? 200 : 503,
+                "{\"status\":\"" + state + "\",\"cloud\":\"gcp\",\"services\":{}}");
 
         CheckResult r = new EndpointReachableCheck(ProductProfile.AZ).run(endpoint(), "floci-az");
 

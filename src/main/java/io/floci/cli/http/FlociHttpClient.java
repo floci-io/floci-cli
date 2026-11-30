@@ -120,7 +120,8 @@ public class FlociHttpClient {
     /** The prefix control calls go to, probing {@code /_floci/health} once first if that decides. */
     private String prefix() throws FlociException {
         if (healthDecides() && legacy == null) {
-            classify(get(controlPrefix + "/health", PROBE_TIMEOUT), PROBE_TIMEOUT);
+            long deadline = deadlineIn(PROBE_TIMEOUT);
+            classify(get(controlPrefix + "/health", PROBE_TIMEOUT), deadline, PROBE_TIMEOUT);
         }
         return Boolean.TRUE.equals(legacy) ? legacyPrefix() : controlPrefix;
     }
@@ -130,19 +131,39 @@ public class FlociHttpClient {
      * pre-contract image (an old floci-gcp routes the path into GCS; its 404 body is not read). A
      * 503 without the contract's {@code "status": "UP"|"DOWN"} is not a contract DOWN either (old
      * floci-gcp with GCS off answers a Google 503), so the legacy health path decides: non-404
-     * there means legacy. Anything else (200, 503 DOWN, 401) is the contract.
+     * there means legacy. Anything else (200, 503 DOWN, 401) is the contract. The legacy request,
+     * if any, shares {@code deadline} with the contract one; its answer is returned so a health
+     * call need not ask again, otherwise {@code null}.
      */
-    private void classify(HttpResponse<String> contractHealth, Duration timeout) throws FlociException {
+    private HttpResponse<String> classify(HttpResponse<String> contractHealth, long deadline, Duration total)
+            throws FlociException {
         int status = contractHealth.statusCode();
         if (status == 404) {
             legacy = true;
         } else if (status == 503 && !hasContractStatus(contractHealth.body())) {
-            if (get(legacyPrefix() + "/health", timeout).statusCode() != 404) legacy = true;
+            String path = legacyPrefix() + "/health";
+            HttpResponse<String> legacyHealth = get(path, remaining(deadline, path, total), total);
+            if (legacyHealth.statusCode() != 404) {
+                legacy = true;
+                return legacyHealth;
+            }
             // Neither path decides yet: ask again on the next call.
         } else {
             checkCloud(contractHealth.body());
             legacy = false;
         }
+        return null;
+    }
+
+    private static long deadlineIn(Duration timeout) {
+        return System.nanoTime() + timeout.toNanos();
+    }
+
+    /** The time left before {@code deadline} for a request to {@code path}; none left is a timeout. */
+    private Duration remaining(long deadline, String path, Duration total) throws FlociException {
+        long left = deadline - System.nanoTime();
+        if (left <= 0) throw timedOut(path, total);
+        return Duration.ofNanos(left);
     }
 
     private static boolean hasContractStatus(String body) {
@@ -186,28 +207,33 @@ public class FlociHttpClient {
         return health(Duration.ofSeconds(10));
     }
 
-    /** {@link #health()} with its own request timeout, for probes that must answer quickly. */
+    /**
+     * {@link #health()} bounded by {@code timeout}, for probes that must answer quickly. The
+     * timeout covers the whole call: the contract request and any legacy fallback share it.
+     */
     public HealthInfo health(Duration timeout) throws FlociException {
+        long deadline = deadlineIn(timeout);
         String path = controlPrefix + "/health";
         HttpResponse<String> resp;
         if (healthDecides() && legacy == null) {
             // The health call is the probe: no extra request on a contract image.
             resp = get(path, timeout);
-            classify(resp, timeout);
+            HttpResponse<String> legacyHealth = classify(resp, deadline, timeout);
             if (Boolean.TRUE.equals(legacy)) {
                 path = legacyPrefix() + "/health";
-                resp = get(path, timeout);
+                resp = legacyHealth != null ? legacyHealth : get(path, remaining(deadline, path, timeout), timeout);
             }
         } else {
             path = prefix() + "/health";
             resp = get(path, timeout);
         }
+        // Another emulator answering is decided before its own health: it never becomes this one.
+        checkCloud(resp.body());
         if (resp.statusCode() == 503 && hasContractStatus(resp.body())) {
             throw down(resp.body(), path);
         }
         checkStatus(resp, path);
         JsonNode node = readJson(resp.body(), path);
-        checkCloud(resp.body());
         return new HealthInfo(
                 node.path("version").asText("unknown"),
                 node.path("original_edition").asText(node.path("edition").asText("community")),
@@ -374,6 +400,11 @@ public class FlociHttpClient {
 
     /** One GET, whatever its status; transport failures become a {@link FlociException}. */
     private HttpResponse<String> get(String path, Duration timeout) throws FlociException {
+        return get(path, timeout, timeout);
+    }
+
+    /** {@link #get(String, Duration)} where a timeout is reported as {@code reported}, the whole call's budget. */
+    private HttpResponse<String> get(String path, Duration timeout, Duration reported) throws FlociException {
         try {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(url(path))
@@ -389,12 +420,12 @@ public class FlociHttpClient {
                 resp = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
                 pending.cancel(true);
-                throw timedOut(path, timeout);
+                throw timedOut(path, reported);
             } catch (ExecutionException e) {
                 if (e.getCause() instanceof ConnectException) throw (ConnectException) e.getCause();
                 // The request's own timeout (no headers yet) can fire just before the one above:
                 // the same event, so the same message.
-                if (e.getCause() instanceof HttpTimeoutException) throw timedOut(path, timeout);
+                if (e.getCause() instanceof HttpTimeoutException) throw timedOut(path, reported);
                 throw new FlociException("Request failed: " + e.getCause().getMessage());
             }
             return resp;
