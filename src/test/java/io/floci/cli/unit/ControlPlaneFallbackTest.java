@@ -1,0 +1,298 @@
+package io.floci.cli.unit;
+
+import com.sun.net.httpserver.HttpServer;
+import io.floci.cli.ProductProfile;
+import io.floci.cli.doctor.CheckResult;
+import io.floci.cli.doctor.CheckStatus;
+import io.floci.cli.doctor.checks.EndpointReachableCheck;
+import io.floci.cli.http.FlociException;
+import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.WrongEmulatorException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Every product calls /_floci, and falls back to its legacy paths on an older image. */
+class ControlPlaneFallbackTest {
+
+    private record Answer(int status, String body) {}
+
+    private static final String HEALTH_UP = "{\"status\":\"UP\",\"version\":\"1.0.0\",\"services\":{\"storage\":\"UP\"}}";
+    private static final String GCS_404 = "{\"error\":{\"code\":404,\"message\":\"object not found bucket=_floci name=health\"}}";
+
+    private HttpServer server;
+    private final Map<String, Answer> routes = new ConcurrentHashMap<>();
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+
+    @BeforeEach
+    void start() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
+            requests.add(key);
+            Answer answer = routes.getOrDefault(key, new Answer(404, ""));
+            byte[] body = answer.body().getBytes(StandardCharsets.UTF_8);
+            if (body.length == 0) {
+                exchange.sendResponseHeaders(answer.status(), -1);
+            } else {
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(answer.status(), body.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(body);
+                }
+            }
+            exchange.close();
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    private void route(String request, int status, String body) {
+        routes.put(request, new Answer(status, body));
+    }
+
+    private String endpoint() {
+        return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    private FlociHttpClient client(ProductProfile product) {
+        return new FlociHttpClient(endpoint(), product);
+    }
+
+    private static void routeLegacy(ControlPlaneFallbackTest t, String prefix) {
+        t.route("GET " + prefix + "/health", 200, "{\"version\":\"0.11.0\",\"services\":[\"storage\"]}");
+        t.route("POST " + prefix + "/state/reset", 200, "{\"status\":\"OK\"}");
+        t.route("GET " + prefix + "/init", 200, "{\"completed\":{\"boot\":true,\"start\":true,\"ready\":true,\"shutdown\":false}}");
+    }
+
+    // ---- gcp and oci: a 404 on /_floci/health is a pre-contract image ----------------------
+
+    /** An old floci-gcp routes /_floci into GCS: its 404 is the signal, and later calls stay legacy. */
+    @Test
+    void aGcsStyle404OnGcpSwitchesToTheLegacyPrefixForTheRun() throws Exception {
+        route("GET /_floci/health", 404, GCS_404);
+        routeLegacy(this, "/_floci-gcp");
+        FlociHttpClient client = client(ProductProfile.GCP);
+
+        assertEquals("0.11.0", client.health().version());
+        client.resetState();
+        assertTrue(client.initState().ready());
+
+        assertEquals(List.of("GET /_floci/health", "GET /_floci-gcp/health",
+                "POST /_floci-gcp/state/reset", "GET /_floci-gcp/init"), requests);
+        assertTrue(client.usedLegacyFallback());
+    }
+
+    /** The first control call need not be health: reset probes first, then goes to the legacy path. */
+    @ParameterizedTest
+    @ValueSource(strings = {"gcp", "oci"})
+    void aResetAsTheFirstCallProbesHealthThenUsesTheLegacyPath(String name) throws Exception {
+        ProductProfile product = name.equals("gcp") ? ProductProfile.GCP : ProductProfile.OCI;
+        routeLegacy(this, product.legacyControlPrefix());
+        FlociHttpClient client = client(product);
+
+        client.resetState();
+        client.resetState();
+
+        assertEquals(List.of("GET /_floci/health", "POST " + product.legacyControlPrefix() + "/state/reset",
+                "POST " + product.legacyControlPrefix() + "/state/reset"), requests);
+    }
+
+    /** Any answer but 404 on the contract health path is a contract image: no legacy request, ever. */
+    @ParameterizedTest
+    @ValueSource(ints = {200, 401, 503})
+    void aContractServerGetsNoLegacyRequest(int status) {
+        String body = switch (status) {
+            case 200 -> HEALTH_UP;
+            case 503 -> "{\"status\":\"DOWN\",\"problems\":[\"storage: disk full\"]}";
+            default -> "{\"code\":\"NotAuthenticated\"}";
+        };
+        route("GET /_floci/health", status, body);
+        route("POST /_floci/state/reset", 200, "{\"status\":\"OK\"}");
+        FlociHttpClient client = client(ProductProfile.OCI);
+
+        if (status == 200) {
+            assertDoesNotThrow(() -> client.health());
+        } else {
+            FlociException e = assertThrows(FlociException.class, client::health);
+            assertEquals(status, e.status());
+            if (status == 503) {
+                assertTrue(e.getMessage().contains("DOWN"), e.getMessage());
+                assertTrue(e.getMessage().contains("storage: disk full"), e.getMessage());
+            }
+        }
+        assertDoesNotThrow(client::resetState);
+
+        assertEquals(List.of("GET /_floci/health", "POST /_floci/state/reset"), requests);
+        assertFalse(client.usedLegacyFallback());
+    }
+
+    /** Old floci-gcp with GCS off answers /_floci/health with a Google 503: not a contract DOWN. */
+    @Test
+    void aForeign503OnGcpWithALiveLegacyHealthSwitchesToLegacy() throws Exception {
+        route("GET /_floci/health", 503, "{\"error\":{\"code\":503,\"message\":\"Service storage is disabled\"}}");
+        routeLegacy(this, "/_floci-gcp");
+        FlociHttpClient client = client(ProductProfile.GCP);
+
+        assertEquals("0.11.0", client.health().version());
+        client.resetState();
+
+        assertEquals(List.of("GET /_floci/health", "GET /_floci-gcp/health", "GET /_floci-gcp/health",
+                "POST /_floci-gcp/state/reset"), requests);
+        assertTrue(client.usedLegacyFallback());
+    }
+
+    /** A foreign 503 whose legacy path is also 404 decides nothing: the next call probes again. */
+    @Test
+    void aForeign503WithoutALegacyHealthDecidesNothing() {
+        route("GET /_floci/health", 503, "Service Unavailable");
+
+        FlociHttpClient client = client(ProductProfile.GCP);
+        FlociException e = assertThrows(FlociException.class, client::health);
+        assertEquals(503, e.status());
+        assertThrows(FlociException.class, client::health);
+
+        assertEquals(List.of("GET /_floci/health", "GET /_floci-gcp/health",
+                "GET /_floci/health", "GET /_floci-gcp/health"), requests);
+        assertFalse(client.usedLegacyFallback());
+    }
+
+    // ---- aws and az: health cannot tell, so no probe -----------------------------------------
+
+    @Test
+    void awsAndAzSendNoProbeBeforeAControlCall() throws Exception {
+        route("POST /_floci/state/reset", 200, "{\"status\":\"OK\"}");
+
+        client(ProductProfile.AWS).resetState();
+        client(ProductProfile.AZ).resetState();
+
+        assertEquals(List.of("POST /_floci/state/reset", "POST /_floci/state/reset"), requests);
+    }
+
+    /** floci-az before 0.18.0 answers /_floci/health but resets on /_admin/reset with a 204. */
+    @Test
+    void azRetriesAResetThatIs404OnTheContractPathOnAdminReset() throws Exception {
+        route("POST /_admin/reset", 204, "");
+        FlociHttpClient client = client(ProductProfile.AZ);
+
+        assertEquals(Map.of(), client.resetState());
+        assertEquals(Map.of(), client.resetState());
+
+        assertEquals(List.of("POST /_floci/state/reset", "POST /_admin/reset", "POST /_admin/reset"), requests);
+        assertTrue(client.usedLegacyFallback());
+    }
+
+    @Test
+    void azKeepsTheContractResetWhenItAnswers() throws Exception {
+        route("POST /_floci/state/reset", 200, "{\"status\":\"OK\"}");
+        FlociHttpClient client = client(ProductProfile.AZ);
+
+        client.resetState();
+        client.resetState();
+
+        assertEquals(List.of("POST /_floci/state/reset", "POST /_floci/state/reset"), requests);
+        assertFalse(client.usedLegacyFallback());
+    }
+
+    @Test
+    void azReportsTheContract404WhenNeitherResetPathExists() {
+        FlociException e = assertThrows(FlociException.class, () -> client(ProductProfile.AZ).resetState());
+
+        assertTrue(e.endpointMissing());
+        assertTrue(e.getMessage().contains("/_floci/state/reset"), e.getMessage());
+    }
+
+    /** Only az has a per-path reset fallback: a 404 elsewhere is just a 404. */
+    @Test
+    void awsDoesNotRetryAResetOnAdminReset() {
+        route("POST /_admin/reset", 204, "");
+
+        assertThrows(FlociException.class, () -> client(ProductProfile.AWS).resetState());
+        assertEquals(List.of("POST /_floci/state/reset"), requests);
+    }
+
+    // ---- the emulator named in the answer ----------------------------------------------------
+
+    @Test
+    void aHealthAnswerNamingAnotherCloudFailsClearly() {
+        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"az\",\"version\":\"0.18.0\",\"services\":{}}");
+
+        WrongEmulatorException e = assertThrows(WrongEmulatorException.class, () -> client(ProductProfile.AWS).health());
+
+        assertTrue(e.getMessage().startsWith("port " + server.getAddress().getPort()
+                + " answered as floci-az, expected floci (aws)"), e.getMessage());
+    }
+
+    /** The gcp probe checks it too, so a reset never reaches the wrong emulator. */
+    @Test
+    void theProbeRefusesAnotherCloudBeforeAnyReset() {
+        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"oci\",\"services\":{}}");
+
+        WrongEmulatorException e = assertThrows(WrongEmulatorException.class, () -> client(ProductProfile.GCP).resetState());
+
+        assertTrue(e.getMessage().contains("answered as floci-oci, expected floci-gcp (gcp)"), e.getMessage());
+        assertEquals(List.of("GET /_floci/health"), requests);
+    }
+
+    @Test
+    void theMatchingCloudAndBothServicesShapesAreAccepted() throws Exception {
+        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"aws\",\"services\":{\"s3\":\"running\",\"sqs\":\"running\"}}");
+        assertArrayEquals(new String[]{"s3", "sqs"}, client(ProductProfile.AWS).health().services());
+
+        route("GET /_floci/health", 200, "{\"services\":[\"s3\",\"sqs\"]}");
+        assertArrayEquals(new String[]{"s3", "sqs"}, client(ProductProfile.AWS).health().services());
+    }
+
+    // ---- doctor ------------------------------------------------------------------------------
+
+    @Test
+    void doctorWarnsToUpgradeWhenTheFallbackWasUsed() {
+        route("GET /_floci/health", 404, GCS_404);
+        routeLegacy(this, "/_floci-gcp");
+
+        CheckResult r = new EndpointReachableCheck(ProductProfile.GCP).run(endpoint(), "floci-gcp");
+
+        assertEquals(CheckStatus.warn, r.status(), r.message());
+        assertTrue(r.message().contains("older than floci-gcp 0.14.0"), r.message());
+        assertTrue(r.message().contains("/_floci control plane"), r.message());
+        assertTrue(r.fix().contains("docker pull floci/floci-gcp:latest"), r.fix());
+        assertTrue(r.fix().contains("floci gcp restart"), r.fix());
+    }
+
+    @Test
+    void doctorDoesNotWarnOnAContractImage() {
+        route("GET /_floci/health", 200, HEALTH_UP);
+
+        CheckResult r = new EndpointReachableCheck(ProductProfile.OCI).run(endpoint(), "floci-oci");
+
+        assertEquals(CheckStatus.ok, r.status(), r.message());
+        assertEquals(List.of("GET /_floci/health"), requests);
+    }
+
+    @Test
+    void doctorFailsWhenAnotherEmulatorAnswers() {
+        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"gcp\",\"services\":{}}");
+
+        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ).run(endpoint(), "floci-az");
+
+        assertEquals(CheckStatus.fail, r.status());
+        assertTrue(r.message().contains("answered as floci-gcp, expected floci-az (az)"), r.message());
+        assertNotNull(r.fix());
+    }
+}

@@ -12,8 +12,13 @@ wanted. Templates to copy are in `assets/compose/`: `aws.yml`, `gcp.yml`, `azure
 | Image | `floci/floci` | `floci/floci-gcp` | `floci/floci-az` | `floci/floci-oci` |
 | Port | 4566 | 4588 | 4577 | 4599 |
 | Env prefix | `FLOCI_` | `FLOCI_GCP_` | `FLOCI_AZ_` | `FLOCI_OCI_` |
-| Health URL | `/_floci/health` | `/_floci-gcp/health` | `/_floci/health` | `/_floci-oci/health` |
+| Health URL | `/_floci/health` | `/_floci/health` | `/_floci/health` | `/_floci/health` |
 | Service name used in the templates | `floci` | `floci-gcp` | `floci-az` | `floci-oci` |
+
+The control plane (health, info, init, state reset, TLS certificate) is under `/_floci` on every
+image since floci 2.6.0, floci-gcp 0.14.0, floci-az 0.18.0 and floci-oci 0.7.0. Older gcp and oci
+images serve it under `/_floci-gcp` and `/_floci-oci` instead, and older az images reset on
+`POST /_admin/reset`; floci-cli falls back to those by itself.
 
 Common to all four:
 

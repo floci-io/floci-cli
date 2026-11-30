@@ -49,12 +49,12 @@ Bare commands (`floci start`) route to the configured default product (`aws` unl
 
 There is ONE implementation of every shared command, in `commands/`, parameterized by `ProductProfile` (`io.floci.cli.ProductProfile`), the single source of per-product config:
 
-| Profile | Default endpoint | Container | Env prefix | Control prefix |
-|---------|------------------|-----------|------------|----------------|
-| `AWS` (root tree) | `http://localhost:4566` | `floci` | `FLOCI_*` | `/_floci` |
-| `GCP` | `http://localhost:4588` | `floci-gcp` | `FLOCI_GCP_*` | `/_floci-gcp` |
-| `AZ` | `http://localhost:4577` | `floci-az` | `FLOCI_AZ_*` | `/_floci` (same as AWS, intentional) |
-| `OCI` | `http://localhost:4599` | `floci-oci` | `FLOCI_OCI_*` | `/_floci-oci` |
+| Profile | Default endpoint | Container | Env prefix | Control prefix | Legacy fallback |
+|---------|------------------|-----------|------------|----------------|-----------------|
+| `AWS` (root tree) | `http://localhost:4566` | `floci` | `FLOCI_*` | `/_floci` | none |
+| `GCP` | `http://localhost:4588` | `floci-gcp` | `FLOCI_GCP_*` | `/_floci` | `/_floci-gcp` (images before 0.14.0) |
+| `AZ` | `http://localhost:4577` | `floci-az` | `FLOCI_AZ_*` | `/_floci` | reset only: `POST /_admin/reset` (images before 0.18.0) |
+| `OCI` | `http://localhost:4599` | `floci-oci` | `FLOCI_OCI_*` | `/_floci` | `/_floci-oci` (images before 0.7.0) |
 
 The `commands/gcp/`, `commands/az/`, and `commands/oci/` leaf classes are **~8-line shims**: `GcpStartCommand extends StartCommand { super(ProductProfile.GCP); }` with their own `@Command` annotation carrying the per-product description. `ProductProfileTest` pins every profile field; `ProductTreesParsingTest` pins each tree's defaults.
 
@@ -63,7 +63,7 @@ Rules for the unified tree:
 - **Every parameterized command pre-initializes its mixin in the constructor**: `this.global = new GlobalOptions(profile)`. Picocli uses a non-null `@Mixin` field instance as-is; a command that forgets gets AWS defaults in every tree (the per-tree parse tests catch this).
 - **Per-product option defaults are constructor-set field values**, not annotation `defaultValue`s (annotation strings are compile-time constants). Use `(default: ${DEFAULT-VALUE})` in the option description to render them in help.
 - **Never subclass a group command** (`GcpCommand`, `*ConfigCommand`, `*SnapshotCommand` groups): picocli registers the `subcommands` arrays of both super and subclass, an instant duplicate-name crash. Groups stay standalone registration-only classes.
-- Product-varying strings come from the profile: `displayName()` for banners, `commandPrefix()` for hint strings, `envVar("SERVICES")` for container env vars, `controlPrefix()` for `FlociHttpClient`, `serverRepo()` for issue-tracker links.
+- Product-varying strings come from the profile: `displayName()` for banners, `commandPrefix()` for hint strings, `envVar("SERVICES")` for container env vars, `controlPrefix()` and `legacyControlPrefix()` for `FlociHttpClient`, `serverRepo()` for issue-tracker links.
 - Only `EnvCommand`/`GcpEnvCommand`/`AzEnvCommand`/`OciEnvCommand` are genuinely product-specific (not shims), plus two product-only `setup` commands: `OciSetupCommand` (the OCI CLI/SDKs require a config file + signing key, so `floci oci setup` scaffolds them) and `AzSetupCommand` (the `az` CLI needs a registered cloud, the emulator's CA trusted and a login, so `floci az setup` does that through `io.floci.cli.azcli`). AWS and GCP need no equivalent. `add-command/checklist.sh setup` reports the shared-tree rows as MISSING for these by design.
 
 Commands call `global.printer()` at the start of `call()`; never store a `Printer` as a field.
@@ -72,7 +72,7 @@ Commands call `global.printer()` at the start of `call()`; never store a `Printe
 
 **Docker:** `DockerClient` wraps `docker` CLI subprocesses, with no docker-java library. This is a deliberate native-image trade-off. `DockerClient` returns plain records (`ContainerInfo`, `ImageInfo`) and throws `DockerException` on non-zero exit codes.
 
-**Floci server:** `FlociHttpClient` wraps `java.net.http.HttpClient` against the Floci REST API. All methods throw `FlociException`. The control-plane prefix is constructor-configurable: AWS and Azure use `/_floci`, GCP uses `/_floci-gcp`. Known live endpoints: `/_floci/health`, `/_floci/info`, `/_floci/init`, `POST <prefix>/state/reset` (AWS, GCP and OCI; `floci reset`), and on floci-az only `/_floci/tls-cert` (`tlsCert()`, the PEM CA; 404 when TLS is off). Snapshot endpoints (`/_floci/snapshots/*`) do not exist on the server yet.
+**Floci server:** `FlociHttpClient` wraps `java.net.http.HttpClient` against the Floci REST API. All methods throw `FlociException`. Every product uses the `/_floci` control-plane contract: `/_floci/health`, `/_floci/info`, `/_floci/init`, `POST /_floci/state/reset` (`floci reset`; any 2xx is success) and `/_floci/tls-cert` (`tlsCert()`, the PEM CA, fetched from floci-az only; 404 when TLS is off). The CLI attaches to whatever image is running, so a client built from a `ProductProfile` detects an older image once per endpoint and caches it for the run: on gcp and oci a 404 on `GET /_floci/health` (its body is never read; an old floci-gcp answers a GCS 404) switches every call to `legacyControlPrefix()`, and a 503 without a JSON `status` of `UP`/`DOWN` asks the legacy health path, switching if that answers non-404. aws and az images always served `/_floci/health`, so on az a 404 on `POST /_floci/state/reset` is retried on `POST /_admin/reset` (204) and kept only if that answers non-404. A health answer whose `cloud` names another emulator throws `WrongEmulatorException`, and `doctor` warns when a fallback was used. Remove the fallback (the profile's legacy fields and `LEGACY_RESET_PATHS`) once the oldest supported images carry the contract. Snapshot endpoints (`/_floci/snapshots/*`) do not exist on the server yet.
 
 ### Output pipeline
 

@@ -96,7 +96,8 @@ class ResetCommandTest {
         Run r = run("gcp", "reset", "--yes");
 
         assertEquals(0, r.exit(), r.err());
-        assertEquals(List.of("POST /_floci-gcp/state/reset"), requests);
+        // The first control call probes the contract health path; a 200 there keeps /_floci.
+        assertEquals(List.of("GET /_floci/health", "POST /_floci/state/reset"), requests);
         assertTrue(r.out().contains("state reset"), r.out());
     }
 
@@ -128,6 +129,8 @@ class ResetCommandTest {
         assertEquals(1, r.exit());
         assertTrue(r.err().contains("not available"), r.err());
         assertTrue(r.err().contains("floci-az"), r.err());
+        // floci-az before 0.18.0 resets on /_admin/reset: tried once, after the contract 404.
+        assertEquals(List.of("POST /_floci/state/reset", "POST /_admin/reset"), requests);
     }
 
     // ---- which server a reset acts on -------------------------------------------------------

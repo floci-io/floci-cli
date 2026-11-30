@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -26,34 +27,55 @@ public class FlociHttpClient {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    /** Default control-plane path prefix used by the AWS and Azure emulators. */
-    public static final String DEFAULT_CONTROL_PREFIX = "/_floci";
+    /** Default control-plane path prefix: every emulator serves its contract under it. */
+    public static final String DEFAULT_CONTROL_PREFIX = ProductProfile.CONTROL_PREFIX;
+
+    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(5);
+    private static final Set<String> CLOUDS = Set.of("aws", "az", "gcp", "oci");
+
+    /**
+     * Paths whose pre-contract location differs on a cloud whose health cannot tell the images
+     * apart: floci-az before 0.18.0 answers {@code /_floci/health} but resets on
+     * {@code /_admin/reset} (204). Tried only after the contract path answered 404.
+     */
+    private static final Map<String, String> LEGACY_RESET_PATHS = Map.of("az", "/_admin/reset");
 
     private final String endpoint;
     private final String query;
     private final String controlPrefix;
     private final String commandPrefix;
+    private final ProductProfile product;   // null for a bare-prefix client: no detection, no cloud check
     private final HttpClient http;
+
+    // null until an answer decides it: whether this endpoint is a pre-contract image (legacy prefix)
+    private volatile Boolean legacy;
+    // the same, for the az reset path alone
+    private volatile Boolean legacyReset;
 
     public FlociHttpClient(String endpoint) {
         this(endpoint, DEFAULT_CONTROL_PREFIX);
     }
 
     /**
+     * A client that sends every control call to {@code controlPrefix} as given, with no fallback.
+     *
      * @param controlPrefix the control-plane path prefix exposed by the target server
-     *                      (e.g. {@code /_floci} for AWS/Azure, {@code /_floci-gcp} for GCP).
      */
     public FlociHttpClient(String endpoint, String controlPrefix) {
-        this(endpoint, controlPrefix, "floci");
+        this(endpoint, controlPrefix, "floci", null);
     }
 
-    /** A client for {@code product}'s emulator: its control prefix, and hints that name its tree. */
+    /**
+     * A client for {@code product}'s emulator: the {@code /_floci} contract, falling back to the
+     * product's legacy prefix when the endpoint runs an older image, and hints that name its tree.
+     */
     public FlociHttpClient(String endpoint, ProductProfile product) {
-        this(endpoint, product.controlPrefix(), product.commandPrefix());
+        this(endpoint, product.controlPrefix(), product.commandPrefix(), product);
     }
 
-    private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix) {
+    private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix, ProductProfile product) {
         this.commandPrefix = commandPrefix;
+        this.product = product;
         // Request paths go before an endpoint's query: http://h:1/?x=1 + /health is http://h:1/health?x=1.
         // A fragment is never sent, so it is dropped.
         int fragment = endpoint.indexOf('#');
@@ -62,9 +84,7 @@ public class FlociHttpClient {
         this.query = query >= 0 ? base.substring(query) : "";
         base = query >= 0 ? base.substring(0, query) : base;
         this.endpoint = base.replaceAll("/+$", "");
-        this.controlPrefix = controlPrefix.endsWith("/")
-                ? controlPrefix.substring(0, controlPrefix.length() - 1)
-                : controlPrefix;
+        this.controlPrefix = trimSlash(controlPrefix);
         // HTTP/1.1: the emulators speak it, and the default (HTTP/2) first tries an h2c upgrade on
         // every plain-http request. Redirects are not followed; see checkStatus.
         this.http = HttpClient.newBuilder()
@@ -73,20 +93,139 @@ public class FlociHttpClient {
                 .build();
     }
 
+    private static String trimSlash(String prefix) {
+        return prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix;
+    }
+
+    /**
+     * Whether this endpoint turned out to run an image older than the {@code /_floci} contract, so
+     * some control call went to a legacy path. {@code doctor} turns this into an upgrade warning.
+     */
+    public boolean usedLegacyFallback() {
+        return Boolean.TRUE.equals(legacy) || Boolean.TRUE.equals(legacyReset);
+    }
+
+    // ---- contract detection -----------------------------------------------------------------
+
+    private String legacyPrefix() {
+        return product == null || product.legacyControlPrefix() == null
+                ? null : trimSlash(product.legacyControlPrefix());
+    }
+
+    /** Whether a 404 on the contract health path tells an older image apart (gcp, oci). */
+    private boolean healthDecides() {
+        return legacyPrefix() != null;
+    }
+
+    /** The prefix control calls go to, probing {@code /_floci/health} once first if that decides. */
+    private String prefix() throws FlociException {
+        if (healthDecides() && legacy == null) {
+            classify(get(controlPrefix + "/health", PROBE_TIMEOUT), PROBE_TIMEOUT);
+        }
+        return Boolean.TRUE.equals(legacy) ? legacyPrefix() : controlPrefix;
+    }
+
+    /**
+     * Decides the image from an answer of the contract health path and records it. A 404 is a
+     * pre-contract image (an old floci-gcp routes the path into GCS; its 404 body is not read). A
+     * 503 without the contract's {@code "status": "UP"|"DOWN"} is not a contract DOWN either (old
+     * floci-gcp with GCS off answers a Google 503), so the legacy health path decides: non-404
+     * there means legacy. Anything else (200, 503 DOWN, 401) is the contract.
+     */
+    private void classify(HttpResponse<String> contractHealth, Duration timeout) throws FlociException {
+        int status = contractHealth.statusCode();
+        if (status == 404) {
+            legacy = true;
+        } else if (status == 503 && !hasContractStatus(contractHealth.body())) {
+            if (get(legacyPrefix() + "/health", timeout).statusCode() != 404) legacy = true;
+            // Neither path decides yet: ask again on the next call.
+        } else {
+            checkCloud(contractHealth.body());
+            legacy = false;
+        }
+    }
+
+    private static boolean hasContractStatus(String body) {
+        JsonNode status = lenientJson(body).path("status");
+        return status.isTextual() && (status.asText().equals("UP") || status.asText().equals("DOWN"));
+    }
+
+    private static JsonNode lenientJson(String body) {
+        try {
+            JsonNode node = body == null || body.isBlank() ? null : MAPPER.readTree(body);
+            return node == null ? MAPPER.missingNode() : node;
+        } catch (Exception e) {
+            return MAPPER.missingNode();
+        }
+    }
+
+    /** Fails when a health answer names another emulator than the one this client is for. */
+    private void checkCloud(String healthBody) throws FlociException {
+        if (product == null) return;
+        String cloud = lenientJson(healthBody).path("cloud").asText("");
+        if (!CLOUDS.contains(cloud) || cloud.equals(product.name())) return;
+        String port = portOf(endpoint);
+        throw new WrongEmulatorException((port != null ? "port " + port : endpoint) + " answered as "
+                + ProductProfile.emulatorName(cloud) + ", expected " + product.emulatorName() + " (" + product.name() + ").\n"
+                + "Use 'floci " + cloud + "' commands for that emulator, or point --endpoint at the "
+                + product.emulatorName() + " one.");
+    }
+
+    private static String portOf(String url) {
+        try {
+            int port = URI.create(url).getPort();
+            return port > 0 ? String.valueOf(port) : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    // ---- control calls ----------------------------------------------------------------------
+
     public HealthInfo health() throws FlociException {
         return health(Duration.ofSeconds(10));
     }
 
     /** {@link #health()} with its own request timeout, for probes that must answer quickly. */
     public HealthInfo health(Duration timeout) throws FlociException {
-        JsonNode node = getJson(controlPrefix + "/health", timeout);
+        String path = controlPrefix + "/health";
+        HttpResponse<String> resp;
+        if (healthDecides() && legacy == null) {
+            // The health call is the probe: no extra request on a contract image.
+            resp = get(path, timeout);
+            classify(resp, timeout);
+            if (Boolean.TRUE.equals(legacy)) {
+                path = legacyPrefix() + "/health";
+                resp = get(path, timeout);
+            }
+        } else {
+            path = prefix() + "/health";
+            resp = get(path, timeout);
+        }
+        if (resp.statusCode() == 503 && hasContractStatus(resp.body())) {
+            throw down(resp.body(), path);
+        }
+        checkStatus(resp, path);
+        JsonNode node = readJson(resp.body(), path);
+        checkCloud(resp.body());
         return new HealthInfo(
                 node.path("version").asText("unknown"),
                 node.path("original_edition").asText(node.path("edition").asText("community")),
                 serviceNames(node.path("services")));
     }
 
-    // AWS/GCP/Azure report services as an array of names; OCI reports a
+    /** A 503 with the contract's {@code status}: the emulator answered and reports itself unhealthy. */
+    private FlociException down(String body, String path) {
+        List<String> problems = new ArrayList<>();
+        JsonNode list = lenientJson(body).path("problems");
+        if (list.isArray()) list.forEach(p -> problems.add(p.isTextual() ? p.asText() : p.toString()));
+        String name = product != null ? product.displayName() : "Floci";
+        return new FlociException(name + " at " + endpoint + " reports itself DOWN"
+                + (problems.isEmpty() ? "" : ": " + String.join("; ", problems)) + ".\n"
+                + "Check '" + commandPrefix + " logs' for the cause.", 503);
+    }
+
+    // Older images report services as an array of names; the contract reports a
     // {name: status} object. Accept both.
     private static String[] serviceNames(JsonNode services) {
         if (services.isArray()) {
@@ -109,14 +248,14 @@ public class FlociHttpClient {
     }
 
     public ServerInfo info() throws FlociException {
-        JsonNode node = getJson(controlPrefix + "/info");
+        JsonNode node = getJson(prefix() + "/info");
         return new ServerInfo(
                 node.path("version").asText("unknown"),
                 node.path("original_edition").asText(node.path("edition").asText("community")));
     }
 
     public InitState initState() throws FlociException {
-        JsonNode node = getJson(controlPrefix + "/init");
+        JsonNode node = getJson(prefix() + "/init");
         JsonNode completed = node.path("completed");
         return new InitState(
                 completed.path("boot").asBoolean(),
@@ -128,7 +267,7 @@ public class FlociHttpClient {
     public boolean isReachable() {
         try {
             HttpRequest req = HttpRequest.newBuilder()
-                    .uri(url(controlPrefix + "/health"))
+                    .uri(url(prefix() + "/health"))
                     .timeout(Duration.ofSeconds(3))
                     .GET()
                     .build();
@@ -140,11 +279,11 @@ public class FlociHttpClient {
     }
 
     /**
-     * The PEM CA certificate the server's HTTPS listener chains to. Only floci-az serves it, and
-     * only with TLS enabled; a 404 becomes {@link TlsUnavailableException}.
+     * The PEM CA certificate the server's HTTPS listener chains to. The CLI asks floci-az for it,
+     * which serves it only with TLS enabled; a 404 becomes {@link TlsUnavailableException}.
      */
     public String tlsCert() throws FlociException {
-        String path = controlPrefix + "/tls-cert";
+        String path = prefix() + "/tls-cert";
         try {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(url(path))
@@ -176,25 +315,51 @@ public class FlociHttpClient {
         }
     }
 
-    /** Deletes every resource the emulator holds ({@code POST <prefix>/state/reset}). */
+    /**
+     * Deletes every resource the emulator holds ({@code POST /_floci/state/reset}). Any 2xx is
+     * success: the contract answers 200, the az legacy path 204 with no body. floci-az before
+     * 0.18.0 has no contract reset, so on az a 404 there is retried once on
+     * {@code /_admin/reset}, which is kept for the rest of the run only if it answers non-404.
+     */
     public Map<String, Object> resetState() throws FlociException {
-        return postJson(controlPrefix + "/state/reset", "{}");
+        String contract = prefix() + "/state/reset";
+        String legacyPath = product == null ? null : LEGACY_RESET_PATHS.get(product.name());
+        if (legacyPath == null || Boolean.FALSE.equals(legacyReset)) return postJson(contract, "{}");
+        if (Boolean.TRUE.equals(legacyReset)) return postJson(legacyPath, "{}");
+        Map<String, Object> answer;
+        try {
+            answer = postJson(contract, "{}");
+        } catch (FlociException e) {
+            if (e.status() != 404) throw e;
+            try {
+                answer = postJson(legacyPath, "{}");
+            } catch (FlociException legacyFailure) {
+                // Neither path knows it: report the contract answer and decide nothing.
+                if (legacyFailure.status() == 404) throw e;
+                legacyReset = true;
+                throw legacyFailure;
+            }
+            legacyReset = true;
+            return answer;
+        }
+        legacyReset = false;
+        return answer;
     }
 
     public Map<String, Object> postSnapshot(String name) throws FlociException {
-        return postJson(controlPrefix + "/snapshots/" + snapshotSegment(name), "{}");
+        return postJson(prefix() + "/snapshots/" + snapshotSegment(name), "{}");
     }
 
     public Map<String, Object> loadSnapshot(String name) throws FlociException {
-        return postJson(controlPrefix + "/snapshots/" + snapshotSegment(name) + "/load", "{}");
+        return postJson(prefix() + "/snapshots/" + snapshotSegment(name) + "/load", "{}");
     }
 
     public JsonNode listSnapshots() throws FlociException {
-        return getJson(controlPrefix + "/snapshots");
+        return getJson(prefix() + "/snapshots");
     }
 
     public void deleteSnapshot(String name) throws FlociException {
-        deleteRequest(controlPrefix + "/snapshots/" + snapshotSegment(name));
+        deleteRequest(prefix() + "/snapshots/" + snapshotSegment(name));
     }
 
     private JsonNode getJson(String path) throws FlociException {
@@ -202,6 +367,13 @@ public class FlociHttpClient {
     }
 
     private JsonNode getJson(String path, Duration timeout) throws FlociException {
+        HttpResponse<String> resp = get(path, timeout);
+        checkStatus(resp, path);
+        return readJson(resp.body(), path);
+    }
+
+    /** One GET, whatever its status; transport failures become a {@link FlociException}. */
+    private HttpResponse<String> get(String path, Duration timeout) throws FlociException {
         try {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(url(path))
@@ -225,8 +397,7 @@ public class FlociHttpClient {
                 if (e.getCause() instanceof HttpTimeoutException) throw timedOut(path, timeout);
                 throw new FlociException("Request failed: " + e.getCause().getMessage());
             }
-            checkStatus(resp, path);
-            return readJson(resp.body(), path);
+            return resp;
         } catch (FlociException e) {
             throw e;
         } catch (InterruptedException e) {

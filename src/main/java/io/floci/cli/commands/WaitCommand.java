@@ -4,6 +4,7 @@ import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.WrongEmulatorException;
 import io.floci.cli.util.Durations;
 import io.floci.cli.output.Ansi;
 import io.floci.cli.output.OutputFormat;
@@ -107,7 +108,16 @@ public class WaitCommand implements Callable<Integer> {
                 effectiveEndpoint = endpointWithin(deadline);
                 if (effectiveEndpoint != null) client = new FlociHttpClient(effectiveEndpoint, profile);
             }
-            if (client != null && isReady(client, service, requestTimeout(Duration.between(Instant.now(), deadline)))) {
+            boolean ready;
+            try {
+                ready = client != null && isReady(client, service, requestTimeout(Duration.between(Instant.now(), deadline)));
+            } catch (WrongEmulatorException e) {
+                // Another emulator answers there: it will never become this one.
+                if (spinner) clearSpinner(printer);
+                printer.error(e.getMessage());
+                return 1;
+            }
+            if (ready) {
                 if (spinner) clearSpinner(printer);
                 if (printer.format() != OutputFormat.text) {
                     if (!embedded) printer.structured(Map.of("ready", true, "endpoint", effectiveEndpoint));
@@ -172,7 +182,7 @@ public class WaitCommand implements Callable<Integer> {
         return remaining.isNegative() || remaining.isZero() ? Duration.ofMillis(1) : remaining;
     }
 
-    private boolean isReady(FlociHttpClient client, String requiredService, Duration timeout) {
+    private boolean isReady(FlociHttpClient client, String requiredService, Duration timeout) throws WrongEmulatorException {
         try {
             var health = client.health(timeout);
             if (requiredService == null) return true;
@@ -180,6 +190,8 @@ public class WaitCommand implements Callable<Integer> {
                 if (s.equalsIgnoreCase(requiredService)) return true;
             }
             return false;
+        } catch (WrongEmulatorException e) {
+            throw e;
         } catch (Exception e) {
             return false;
         }
