@@ -770,6 +770,11 @@ floci az doctor                   # Azure-specific checks (includes az CLI + con
 floci oci doctor                  # OCI-specific checks
 ```
 
+`endpoint.reachable` warns when the running image is older than the first release with the
+`/_floci` control plane (floci 2.6.0, floci-gcp 0.14.0, floci-az 0.18.0, floci-oci 0.7.0) and the
+CLI had to fall back to its older paths: the commands still work, but upgrade the image. It fails
+when the port answers as another Floci emulator than the tree expects.
+
 ### `floci version` / `floci gcp version` / `floci az version` / `floci oci version`
 
 ```sh
@@ -796,9 +801,11 @@ floci reset --yes                 # no prompt (required when not on a terminal, 
 floci gcp reset -y -o json
 ```
 
-It calls the emulator's `POST <prefix>/state/reset`. The AWS, GCP and OCI emulators serve it; on a
-server without it (currently floci-az) the command says reset is not available and exits 1. Without
-`--yes` and with no terminal to ask on, it exits 2.
+It calls the emulator's `POST /_floci/state/reset`, which all four emulators serve. Older images are
+handled too: floci-gcp before 0.14.0 and floci-oci before 0.7.0 on their `/_floci-gcp` and
+`/_floci-oci` paths, floci-az before 0.18.0 on `/_admin/reset`. On a server without any of them the
+command says reset is not available and exits 1. Without `--yes` and with no terminal to ask on, it
+exits 2.
 
 Reset never guesses which server to wipe:
 

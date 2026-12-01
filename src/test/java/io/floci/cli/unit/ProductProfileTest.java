@@ -21,6 +21,9 @@ class ProductProfileTest {
         assertEquals("http://localhost:4566", ProductProfile.AWS.defaultEndpoint());
         assertEquals("FLOCI_ENDPOINT", ProductProfile.AWS.envVar("ENDPOINT"));
         assertEquals("/_floci", ProductProfile.AWS.controlPrefix());
+        assertNull(ProductProfile.AWS.legacyControlPrefix());
+        assertEquals("2.6.0", ProductProfile.AWS.contractRelease());
+        assertEquals("floci", ProductProfile.AWS.emulatorName());
         assertEquals("floci", ProductProfile.AWS.commandPrefix());
         assertEquals("floci aws", ProductProfile.AWS.explicitCommandPrefix());
         assertEquals(Map.of(), ProductProfile.AWS.startEnv());
@@ -34,7 +37,10 @@ class ProductProfileTest {
         assertEquals("floci-gcp", ProductProfile.GCP.defaultContainer());
         assertEquals(4588, ProductProfile.GCP.defaultPort());
         assertEquals("FLOCI_GCP_CONTAINER", ProductProfile.GCP.envVar("CONTAINER"));
-        assertEquals("/_floci-gcp", ProductProfile.GCP.controlPrefix());
+        assertEquals("/_floci", ProductProfile.GCP.controlPrefix());
+        assertEquals("/_floci-gcp", ProductProfile.GCP.legacyControlPrefix());
+        assertEquals("0.14.0", ProductProfile.GCP.contractRelease());
+        assertEquals("floci-gcp", ProductProfile.GCP.emulatorName());
         assertEquals("floci gcp", ProductProfile.GCP.commandPrefix());
         assertEquals("floci gcp", ProductProfile.GCP.explicitCommandPrefix());
         assertEquals(Map.of(), ProductProfile.GCP.startEnv());
@@ -48,8 +54,9 @@ class ProductProfileTest {
         assertEquals("floci-az", ProductProfile.AZ.defaultContainer());
         assertEquals(4577, ProductProfile.AZ.defaultPort());
         assertEquals("FLOCI_AZ_ENDPOINT", ProductProfile.AZ.envVar("ENDPOINT"));
-        // The floci-az server exposes /_floci/* (same as AWS), NOT /_floci-az.
         assertEquals("/_floci", ProductProfile.AZ.controlPrefix());
+        assertNull(ProductProfile.AZ.legacyControlPrefix());
+        assertEquals("0.18.0", ProductProfile.AZ.contractRelease());
         assertEquals("floci az", ProductProfile.AZ.commandPrefix());
         assertEquals("floci az", ProductProfile.AZ.explicitCommandPrefix());
         assertEquals(Map.of("TLS_ENABLED", "true"), ProductProfile.AZ.startEnv());
@@ -63,7 +70,9 @@ class ProductProfileTest {
         assertEquals("floci-oci", ProductProfile.OCI.defaultContainer());
         assertEquals(4599, ProductProfile.OCI.defaultPort());
         assertEquals("FLOCI_OCI_ENDPOINT", ProductProfile.OCI.envVar("ENDPOINT"));
-        assertEquals("/_floci-oci", ProductProfile.OCI.controlPrefix());
+        assertEquals("/_floci", ProductProfile.OCI.controlPrefix());
+        assertEquals("/_floci-oci", ProductProfile.OCI.legacyControlPrefix());
+        assertEquals("0.7.0", ProductProfile.OCI.contractRelease());
         assertEquals("floci oci", ProductProfile.OCI.commandPrefix());
         assertEquals("floci oci", ProductProfile.OCI.explicitCommandPrefix());
         assertEquals(Map.of(), ProductProfile.OCI.startEnv());
