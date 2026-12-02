@@ -18,6 +18,11 @@ Options: `--region eu-west-1`, `--host <name>`, `--shell fish|powershell`, `-o j
 bucket URLs work. The region default is taken from an `AWS_DEFAULT_REGION` already set in the
 shell, and the host from `FLOCI_HOST`; pass the flags when the value matters.
 
+For a remote instance, pass `floci aws env --endpoint https://remote.example:14566`
+or select its profile. The exported URL preserves the remote hostname, scheme and port;
+only loopback endpoints default to `localhost.floci.io`. `--host` or `FLOCI_HOST` overrides
+only the hostname, without changing the scheme or port.
+
 Modern AWS CLI v2 and SDKs honor `AWS_ENDPOINT_URL` for every service. After `eval`, plain
 `aws` works.
 

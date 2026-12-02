@@ -220,10 +220,11 @@ public class GlobalOptions {
         return typed("--endpoint") || endpoint.equals(endpointFromEnv) || !isLoopback(endpoint);
     }
 
-    private static boolean isLoopback(String url) {
+    /** Whether an endpoint names this machine, including the local S3 hostname. */
+    public static boolean isLoopback(String url) {
         try {
             String host = URI.create(url).getHost();
-            return host == null || LOOPBACK_HOSTS.contains(host);
+            return host != null && LOOPBACK_HOSTS.contains(host);
         } catch (IllegalArgumentException e) {
             return false;
         }

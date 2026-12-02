@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import picocli.CommandLine;
 
 import java.io.ByteArrayOutputStream;
@@ -143,12 +144,13 @@ class MissingInstanceEndpointTest {
         assertEquals("http://localhost:16000", global.resolvedEndpoint(running));
     }
 
-    @Test
-    void aProfileEndpointOnAnotherHostBeatsALocalContainer() throws Exception {
-        Files.writeString(temp.resolve("other.yaml"), "container: other\nendpoint: http://remote:9000\n");
+    @ParameterizedTest
+    @ValueSource(strings = {"http://remote:9000", "http://floci_aws:9000"})
+    void aProfileEndpointOnAnotherHostBeatsALocalContainer(String endpoint) throws Exception {
+        Files.writeString(temp.resolve("other.yaml"), "container: other\nendpoint: " + endpoint + "\n");
         var parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs("env", "--profile", "other").subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
-        assertEquals("http://remote:9000", global.resolvedEndpoint(running));
+        assertEquals(endpoint, global.resolvedEndpoint(running));
     }
 
     @Test
