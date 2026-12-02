@@ -7,8 +7,7 @@ image `floci/floci-gcp`. Default project: `floci-local`.
 
 `eval "$(floci gcp env -o text)"` exports a fixed set of emulator host variables (Storage,
 Pub/Sub, Firestore, Datastore, Secret Manager). `IAM_EMULATOR_HOST` is only added when
-requested with `--service`, e.g. `--service gcs,pubsub,iam` (unknown names are dropped
-silently, so check the output):
+requested with `--service`, e.g. `--service gcs,pubsub,iam`:
 
 | Variable | Service |
 |----------|---------|

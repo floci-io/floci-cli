@@ -1,0 +1,71 @@
+package io.floci.cli.unit;
+
+import io.floci.cli.FlociCli;
+import io.floci.cli.config.ProfileStore;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** gcp and az env refuse a --service or --format they do not know, instead of ignoring it. */
+class EnvUnknownValueTest {
+
+    @TempDir
+    Path tempDir;
+
+    private String stdout;
+    private String stderr;
+
+    private int run(String commandLine) {
+        PrintStream out = System.out;
+        PrintStream err = System.err;
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(outBuf));
+        System.setErr(new PrintStream(errBuf));
+        try {
+            return FlociCli.buildCommandLine(new ProfileStore(tempDir)).execute((commandLine
+                    + " --endpoint http://localhost:1 --container floci-env-test-none").split(" "));
+        } finally {
+            System.setOut(out);
+            System.setErr(err);
+            stdout = outBuf.toString();
+            stderr = errBuf.toString();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "gcp env --service pubusb | Unknown service 'pubusb'",
+            "gcp env --service gcs,\tPubUsb | Unknown service 'PubUsb'",
+            "az env --service blob,\tBlobb | Unknown service 'Blobb'",
+            "az env --format sdkvars | Unknown format 'sdkvars'",
+            "az env --format Sdk_Vars | Unknown format 'Sdk_Vars'",
+            "az env --format SDKVARS --service blob | Unknown format 'SDKVARS'"})
+    void anUnknownValueExitsTwo(String commandLine, String error) {
+        assertEquals(2, run(commandLine));
+        assertTrue(stderr.contains(error), stderr);
+        assertEquals("", stdout);
+    }
+
+    /** A known name or format is read in any case; names are trimmed and an empty entry is skipped. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "gcp env --service gcs,pubsub | gcp env --service GCS,,\tPubSub",
+            "az env --service blob,queue | az env --service BLOB,,\tQueue",
+            "az env | az env --format connection-string",
+            "az env | az env --format CONNECTION-STRING",
+            "az env --format sdk-vars | az env --format SDK-VARS",
+            "az env --service blob | az env --format Sdk-Vars --service blob"})
+    void aKnownValueIsReadInAnyCase(String canonical, String variant) {
+        assertEquals(0, run(canonical), stderr);
+        String expected = stdout;
+        assertEquals(0, run(variant), stderr);
+        assertEquals(expected, stdout);
+    }
+}
