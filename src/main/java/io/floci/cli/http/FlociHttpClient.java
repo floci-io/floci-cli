@@ -252,14 +252,16 @@ public class FlociHttpClient {
     }
 
     // Older images report services as an array of names; the contract reports a
-    // {name: status} object. Accept both.
+    // {name: status} object, where "available" marks a disabled service. Accept both.
     private static String[] serviceNames(JsonNode services) {
         if (services.isArray()) {
             return MAPPER.convertValue(services, String[].class);
         }
         if (services.isObject()) {
             List<String> names = new ArrayList<>();
-            services.fieldNames().forEachRemaining(names::add);
+            for (var service : services.properties()) {
+                if (!service.getValue().asText().equals("available")) names.add(service.getKey());
+            }
             return names.toArray(String[]::new);
         }
         return new String[0];
