@@ -224,7 +224,7 @@ public class GlobalOptions {
     public static boolean isLoopback(String url) {
         try {
             String host = URI.create(url).getHost();
-            return host == null || LOOPBACK_HOSTS.contains(host);
+            return host != null && LOOPBACK_HOSTS.contains(host);
         } catch (IllegalArgumentException e) {
             return false;
         }

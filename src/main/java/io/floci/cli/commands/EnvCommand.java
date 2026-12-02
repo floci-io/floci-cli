@@ -8,7 +8,9 @@ import io.floci.cli.output.Printer;
 import io.floci.cli.output.ShellExport;
 import picocli.CommandLine.*;
 
+import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URL;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -48,7 +50,7 @@ public class EnvCommand implements Callable<Integer> {
     public EnvCommand(DockerClient docker) { this.docker = docker; }
 
     @Override
-    public Integer call() {
+    public Integer call() throws MalformedURLException {
         Printer printer = global.printer();
         if (!ShellExport.isSupported(shell)) {
             printer.error(ShellExport.unsupported(shell));
@@ -76,18 +78,20 @@ public class EnvCommand implements Callable<Integer> {
         return 0;
     }
 
-    private String endpointUrl(String endpoint) {
+    private String endpointUrl(String endpoint) throws MalformedURLException {
+        String url = endpoint.contains("://") ? endpoint : "http://" + endpoint;
         String exportHost = host;
         if (exportHost == null) {
-            if (!GlobalOptions.isLoopback(endpoint)) return endpoint;
+            if (!GlobalOptions.isLoopback(url)) return url;
             exportHost = "localhost.floci.io";
         }
-        URI uri = URI.create(endpoint);
-        String authority = (uri.getRawUserInfo() == null ? "" : uri.getRawUserInfo() + "@")
-                + exportHost + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
+        // URL accepts Compose hostnames with underscores; URI cannot split their authority.
+        URL parsed = URL.of(URI.create(url), null);
+        String authority = (parsed.getUserInfo() == null ? "" : parsed.getUserInfo() + "@")
+                + exportHost + (parsed.getPort() == -1 ? "" : ":" + parsed.getPort());
         // Replace only the authority, retaining the scheme and the raw, possibly encoded suffix.
-        int authorityStart = endpoint.indexOf("://") + 3;
-        return endpoint.substring(0, authorityStart) + authority
-                + endpoint.substring(authorityStart + uri.getRawAuthority().length());
+        int authorityStart = url.indexOf("://") + 3;
+        return url.substring(0, authorityStart) + authority
+                + url.substring(authorityStart + parsed.getAuthority().length());
     }
 }
