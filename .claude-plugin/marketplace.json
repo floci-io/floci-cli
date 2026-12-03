@@ -10,12 +10,17 @@
   "plugins": [
     {
       "name": "floci",
-      "description": "Run, wire up and troubleshoot the Floci local cloud emulators with floci-cli, docker run or Docker Compose",
+      "description": "Run, wire up and troubleshoot the Floci local cloud emulators with floci-cli, docker run or Docker Compose, with the Floci MCP server for agent tools",
       "source": "./",
       "strict": false,
       "skills": [
         "./skills/floci"
-      ]
+      ],
+      "mcpServers": {
+        "floci": {
+          "command": "${CLAUDE_PLUGIN_ROOT}/skills/floci/scripts/floci-mcp.sh"
+        }
+      }
     }
   ]
 }
