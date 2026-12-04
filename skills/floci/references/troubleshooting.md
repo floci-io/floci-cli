@@ -12,8 +12,6 @@ floci <tree> logs --since 5m
 `fail`, and the exit code is 1 only when a check fails. `doctor` changes nothing itself. Read
 a `fix` critically and tell the user what it changes before applying it:
 
-- `image.version` on GCP, Azure and OCI may warn that the server is "below minimum 1.5.0".
-  That number is the AWS emulator's; ignore the warning when the image is current.
 - `aws.cli.endpoint` and `az.cli.connection-string` warn whenever `doctor` runs in a shell
   that has not loaded `env`. Run both in one command line to check the wiring.
 - `aws.cli.s3.pathstyle` suggests editing `~/.aws/config`. Do not: with the default
