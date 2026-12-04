@@ -47,7 +47,7 @@ case "$state" in
   "not found")
     start
     ;;
-  "")
+  ""|error:*)
     echo "could not read the state of floci $tree${profile:+ ($profile)}; run 'floci $tree doctor'" >&2
     exit 1
     ;;
