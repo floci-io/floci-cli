@@ -14,7 +14,9 @@ public record ProductProfile(
         String defaultContainer,
         int defaultPort,
         String envPrefix,        // FLOCI | FLOCI_GCP | FLOCI_AZ | FLOCI_OCI
-        String controlPrefix,    // control-plane path prefix on the server
+        String controlPrefix,    // control-plane path prefix on the server: /_floci for every product
+        String legacyControlPrefix, // prefix of images released before the /_floci contract, or null
+        String contractRelease,  // first emulator release that serves the /_floci contract
         Map<String, String> startEnv  // extra container env on 'start', keyed by envVar suffix
 ) {
 
@@ -61,20 +63,38 @@ public record ProductProfile(
         return "https://github.com/floci-io/" + ("aws".equals(name) ? "floci" : "floci-" + name);
     }
 
+    /**
+     * The control-plane prefix every emulator serves since its contract release. An image older than
+     * that answers 404 there; the client then falls back to {@link #legacyControlPrefix()} (gcp and
+     * oci; aws and az images always served {@code /_floci/health}). Remove the legacy fields once the
+     * oldest supported image carries the contract.
+     */
+    public static final String CONTROL_PREFIX = "/_floci";
+
+    /** The emulator's own name: {@code floci} for aws, {@code floci-<name>} otherwise. */
+    public String emulatorName() {
+        return emulatorName(name);
+    }
+
+    /** {@link #emulatorName()} of a cloud named in a health answer ({@code aws|az|gcp|oci}). */
+    public static String emulatorName(String cloud) {
+        return "aws".equals(cloud) ? "floci" : "floci-" + cloud;
+    }
+
     public static final ProductProfile AWS = new ProductProfile(
-            "aws", "Floci AWS", "floci/floci", "floci", 4566, "FLOCI", "/_floci", Map.of());
+            "aws", "Floci AWS", "floci/floci", "floci", 4566, "FLOCI", CONTROL_PREFIX, null, "2.6.0", Map.of());
 
     public static final ProductProfile GCP = new ProductProfile(
-            "gcp", "Floci GCP", "floci/floci-gcp", "floci-gcp", 4588, "FLOCI_GCP", "/_floci-gcp", Map.of());
+            "gcp", "Floci GCP", "floci/floci-gcp", "floci-gcp", 4588, "FLOCI_GCP", CONTROL_PREFIX, "/_floci-gcp", "0.14.0",
+            Map.of());
 
-    // AZ intentionally shares the AWS control prefix /_floci — the floci-az server
-    // exposes /_floci/*, NOT /_floci-az. Do not "fix" this to match the name.
     // TLS is always on: the az CLI's MSAL refuses an HTTP authority, so 'floci az setup' needs
     // HTTPS. floci-az serves HTTP and HTTPS on the same port, so HTTP clients are unaffected.
     public static final ProductProfile AZ = new ProductProfile(
-            "az", "Floci Azure", "floci/floci-az", "floci-az", 4577, "FLOCI_AZ", "/_floci",
+            "az", "Floci Azure", "floci/floci-az", "floci-az", 4577, "FLOCI_AZ", CONTROL_PREFIX, null, "0.18.0",
             Map.of("TLS_ENABLED", "true"));
 
     public static final ProductProfile OCI = new ProductProfile(
-            "oci", "Floci OCI", "floci/floci-oci", "floci-oci", 4599, "FLOCI_OCI", "/_floci-oci", Map.of());
+            "oci", "Floci OCI", "floci/floci-oci", "floci-oci", 4599, "FLOCI_OCI", CONTROL_PREFIX, "/_floci-oci", "0.7.0",
+            Map.of());
 }

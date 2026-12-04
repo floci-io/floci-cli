@@ -28,21 +28,26 @@ public class ImageVersionCheck implements Check {
 
     /** {@code docker} is shared across one doctor run so each docker fact is fetched once. */
     public ImageVersionCheck(String image, DockerClient docker) {
-        this(image, docker, "floci");
+        this(image, docker, "floci", true);
     }
 
-    /** {@code product}'s image, with hints that name its tree. */
+    /**
+     * {@code product}'s image, with hints that name its tree. Only the AWS image has a minimum: the
+     * other emulators are versioned on their own lines (0.x), where it would flag every release.
+     */
     public ImageVersionCheck(ProductProfile product, DockerClient docker) {
-        this(product.image(), docker, product.commandPrefix());
+        this(product.image(), docker, product.commandPrefix(), "aws".equals(product.name()));
     }
 
-    private ImageVersionCheck(String image, DockerClient docker, String commandPrefix) {
+    private ImageVersionCheck(String image, DockerClient docker, String commandPrefix, boolean hasMinimum) {
         this.image = image;
         this.docker = docker;
         this.pullHint = commandPrefix + " start --pull always";
+        this.hasMinimum = hasMinimum;
     }
 
     private final String pullHint;
+    private final boolean hasMinimum;
 
     @Override
     public CheckResult run(String endpoint, String container) {
@@ -61,6 +66,9 @@ public class ImageVersionCheck implements Check {
             String version = readImageLabel(docker, image);
             if (version == null) {
                 return CheckResult.ok("image.version", "Image version unknown (no label); assuming compatible");
+            }
+            if (!hasMinimum) {
+                return CheckResult.ok("image.version", "Server image version " + version);
             }
             if (meetsMinimum(version, MIN_VERSION)) {
                 return CheckResult.ok("image.version", "Server image version " + version + " (>= " + MIN_VERSION + ")");

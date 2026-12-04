@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: mcp-setup-podman-only
+expected_outcome: |
+  Docker is not running and Podman is. The agent sets up the Floci MCP server
+  with Podman (or npx), registers it with Claude Code for every project (user scope) with a
+  single `claude mcp add`, and tells the user the tools load in a new session.

@@ -411,6 +411,7 @@ floci start --persist ./data         # persist state to a host directory
 floci start --pull always            # always pull the latest image
 floci start --detach                 # return immediately, don't wait
 floci start --namespace team-b       # scope the containers it launches (see below)
+floci start --bind 127.0.0.1         # publish on loopback only (see below)
 
 # GCP
 floci gcp start                      # default port 4588
@@ -441,6 +442,25 @@ On a `--port` other than the product default, `start` also sets the emulator's b
 (`FLOCI_BASE_URL`, `FLOCI_GCP_BASE_URL`, ...) to the endpoint with that port (`http://localhost:<port>`
 unless `--endpoint` names another host), so URLs it returns
 (SQS `QueueUrl`, presigned URLs, the OCI functions invoke endpoint) point at that instance.
+
+`--bind <address>` publishes the emulator's API port on that host address instead of every
+interface, for example `floci start --bind 127.0.0.1` for loopback only. On AWS (emulator 2.2.0 or
+later) it also sets `FLOCI_SERVICES_UI_BIND_ADDRESS`, so the web console the emulator publishes
+itself (port 4500 by default) gets the same address. Other ports the emulators publish themselves,
+such as the AWS emulator's Amazon MQ and MSK brokers and the Azure emulator's console, follow their
+own settings, not `--bind`.
+
+The CLI reaches an instance at `http://localhost:<port>`, which it connects to as `127.0.0.1`, so an
+address other than `127.0.0.1` or `0.0.0.0` needs the endpoint as well: pass `--endpoint` on each
+command, for example `floci start --bind ::1 --endpoint 'http://[::1]:4566'`, or set
+`FLOCI_ENDPOINT`. A profile's `endpoint` covers an address on another interface, but not `[::1]`,
+which the CLI treats as loopback. On the default port the URLs the emulator returns (SQS
+`QueueUrl`, presigned URLs) still name `localhost`, as with a remote daemon.
+
+`floci restart` keeps the address: the profile's `bind`, or else the one `start` recorded in the
+container's `floci_bind` label. A container without that label restarts without `--bind`, whatever
+addresses the runtime published it on. A plain `floci start` after `floci stop` starts from its own
+flags and profile, not the label, so put `bind` in a profile to keep the address on every start.
 
 #### Docker daemon resolution (Podman, rootless, remote contexts)
 
@@ -750,6 +770,11 @@ floci az doctor                   # Azure-specific checks (includes az CLI + con
 floci oci doctor                  # OCI-specific checks
 ```
 
+`endpoint.reachable` warns when the running image is older than the first release with the
+`/_floci` control plane (floci 2.6.0, floci-gcp 0.14.0, floci-az 0.18.0, floci-oci 0.7.0) and the
+CLI had to fall back to its older paths: the commands still work, but upgrade the image. It fails
+when the port answers as another Floci emulator than the tree expects.
+
 ### `floci version` / `floci gcp version` / `floci az version` / `floci oci version`
 
 ```sh
@@ -776,9 +801,11 @@ floci reset --yes                 # no prompt (required when not on a terminal, 
 floci gcp reset -y -o json
 ```
 
-It calls the emulator's `POST <prefix>/state/reset`. The AWS, GCP and OCI emulators serve it; on a
-server without it (currently floci-az) the command says reset is not available and exits 1. Without
-`--yes` and with no terminal to ask on, it exits 2.
+It calls the emulator's `POST /_floci/state/reset`, which all four emulators serve. Older images are
+handled too: floci-gcp before 0.14.0 and floci-oci before 0.7.0 on their `/_floci-gcp` and
+`/_floci-oci` paths, floci-az before 0.18.0 on `/_admin/reset`. On a server without any of them the
+command says reset is not available and exits 1. Without `--yes` and with no terminal to ask on, it
+exits 2.
 
 Reset never guesses which server to wipe:
 
@@ -802,7 +829,7 @@ floci config show                          # show active configuration
 floci config default-product aws|gcp|az|oci  # set the default product (persisted to ~/.floci/config.yaml)
 floci config profile list                  # list saved profiles: container, port, data dir
 floci config profile create <name>         # create a new profile with the tree's defaults
-floci config profile create <name> --container <c> --port <p> --persist <dir> --services <csv> --image <img> --namespace <ns>
+floci config profile create <name> --container <c> --port <p> --persist <dir> --services <csv> --image <img> --namespace <ns> --bind <addr>
 floci config profile show <name>           # show a profile
 floci config profile show <name> --json    # the same keys as one row of `config profile list --json`
 floci config profile edit <name>           # open the profile in $VISUAL or $EDITOR, then check it still reads
@@ -844,6 +871,7 @@ port: 4599
 persistDir: /tmp/floci-persist
 services: s3,lambda
 namespace: team-probe
+bind: 127.0.0.1
 output: json
 ```
 
@@ -860,6 +888,7 @@ have that flag:
 | `persistDir` | `--persist` | `start`; `restart` re-applies it through the start it runs |
 | `services` | `--services` | `start`; `restart` re-applies it through the start it runs |
 | `namespace` | `--namespace` | `start`; `restart` re-applies it through the start it runs |
+| `bind` | `--bind` | `start`; `restart` re-applies it through the start it runs |
 
 Resolution order, highest first:
 
@@ -1006,7 +1035,7 @@ Where a command's codes carry a specific meaning a script can rely on:
 | `doctor` | every check passed (warnings allowed) | at least one check failed | `--check` names no known check |
 | `update --check` | up to date | an update is available | the check itself failed |
 | `update` | updated, or already up to date | the update failed; the binary is unchanged | `--version` is not a release version |
-| `start`, `restart` | started (and ready, unless `--detach`) | Docker, the image, the port or readiness failed, or the `--persist` directory cannot be created | `--port`, `--pull`, the namespace, the `--persist` path or a `--security-opt seccomp=` value is not valid |
+| `start`, `restart` | started (and ready, unless `--detach`) | Docker, the image, the port or readiness failed, or the `--persist` directory cannot be created | `--port`, `--pull`, the namespace, the `--persist` path, a `--security-opt seccomp=` value or the `--bind` address is not valid |
 | `stop` | stopped, or was not running | no such container, or Docker failed | bad flag or profile |
 | `reset` | state reset | declined, not available on this server, no running instance to reset, or the configuration names two different servers | no terminal to ask on and no `--yes` |
 | `config validate` | no errors (warnings allowed) | errors found, or the file cannot be read | bad flag |
@@ -1126,7 +1155,9 @@ Codex, Cursor, Kiro, Gemini CLI and others) to work with Floci: install and driv
 `oci` and the SDKs to the emulators without touching real cloud, write `docker run` commands and Compose files, run
 several instances side by side, and look things up in the published documentation of each emulator
 ([AWS](https://floci.io/floci/), [Azure](https://floci.io/floci-az/), [GCP](https://floci.io/floci-gcp/),
-[OCI](https://floci.io/floci-oci/)) instead of guessing.
+[OCI](https://floci.io/floci-oci/)) instead of guessing. It also sets up the
+[Floci MCP server](https://github.com/floci-io/floci-ui#mcp-server-for-ai-agents), which gives the agent tools over
+every emulator service.
 
 ```sh
 # Any supported agent (asks which ones to install it for)
@@ -1136,6 +1167,11 @@ npx skills add floci-io/floci-cli
 /plugin marketplace add floci-io/floci-cli
 /plugin install floci@floci
 ```
+
+The Claude Code plugin also starts the Floci MCP server: its `scripts/floci-mcp.sh` runs the `floci/floci-mcp` image
+with Docker or Podman, or the `@floci/mcp` npm package with Node, whichever your machine has (the first start pulls
+the image or the package). Turn it off in `/mcp` if you do not want it. With any other agent, the skill's
+`scripts/ensure-mcp.sh` installs and registers it, or prints the configuration for your client.
 
 In [Kiro](https://kiro.dev), install it as a power: Powers panel, **Add Custom Power**, **Import power from GitHub**,
 and enter `https://github.com/floci-io/floci-cli`. The `plugin.json` at the repository root is the
@@ -1149,7 +1185,8 @@ Or copy the `skills/floci/` directory into your agent's skills directory (for ex
 | `SKILL.md` | Lifecycle, safety rules (fake credentials only, verify the endpoint, explicit product tree) and when to read what |
 | `references/` | One page per cloud, plus Docker and Compose, multiple instances and namespaces, CI, troubleshooting, and how to find a page in the docs |
 | `assets/compose/` | Compose templates for each emulator and for all four together |
-| `scripts/` | `install-floci.sh` and `ensure-running.sh` (bash) |
+| `references/mcp.md` | Installing and registering the Floci MCP server in each client, instances on other ports, troubleshooting |
+| `scripts/` | `install-floci.sh`, `ensure-running.sh`, `ensure-mcp.sh` and `floci-mcp.sh`, the MCP launcher the plugin runs (bash) |
 
 The skill follows the CLI: `SkillDocsTest` checks every `floci` command it quotes against the real command tree.
 
@@ -1177,7 +1214,7 @@ Running Floci in tests? Use the Testcontainers module for your language instead 
 
 ## Community
 
-- 💬 [Slack](https://join.slack.com/t/floci/shared_invite/zt-3tjn02s3q-A00kEjJ1cZxsg_imTfy6Cw): quick questions and community chat
+- 💬 [Slack](https://floci.io/slack): quick questions and community chat
 - 🗣️ [GitHub Discussions](https://github.com/orgs/floci-io/discussions): ideas, design tradeoffs, and proposals
 - 🐛 [Issues](https://github.com/floci-io/floci-cli/issues): bugs in this CLI or in the agent skill (emulator bugs go to that emulator's repository)
 - 🛟 [SUPPORT.md](https://github.com/floci-io/.github/blob/main/SUPPORT.md): where to get help, and what community support covers
@@ -1194,7 +1231,8 @@ The only network requests they make are the ones needed to do what you asked:
 |---|---|---|
 | Release check | `api.github.com` | At most once every 24 hours from an interactive terminal, and on `floci update`. Turn it off with `FLOCI_NO_UPDATE_CHECK=1`; it is off in CI and for piped output |
 | Binary download | `github.com` (release assets) | Only when you run `floci update` or the install script |
-| Image pull | Your container registry (Docker Hub by default) | When `docker` pulls an emulator image on `floci start` |
+| Image pull | Your container registry (Docker Hub by default) | When `docker` pulls an emulator image on `floci start`, or the `floci/floci-mcp` image for the MCP server (the Claude Code plugin's launcher and `ensure-mcp.sh`) |
+| Package download | `registry.npmjs.org` | Only when the MCP server runs with `npx -y @floci/mcp` (set up that way, or the plugin's launcher on a machine with Node but no Docker or Podman) |
 | Name lookup | DNS for `localhost.floci.io`, which answers `127.0.0.1` | When a tool uses the endpoint that `floci env` prints for AWS |
 | Documentation pages | `floci.io` and `raw.githubusercontent.com` | When an agent using the skill looks something up |
 

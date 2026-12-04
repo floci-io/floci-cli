@@ -12,8 +12,6 @@ floci <tree> logs --since 5m
 `fail`, and the exit code is 1 only when a check fails. `doctor` changes nothing itself. Read
 a `fix` critically and tell the user what it changes before applying it:
 
-- `image.version` on GCP, Azure and OCI may warn that the server is "below minimum 1.5.0".
-  That number is the AWS emulator's; ignore the warning when the image is current.
 - `aws.cli.endpoint` and `az.cli.connection-string` warn whenever `doctor` runs in a shell
   that has not loaded `env`. Run both in one command line to check the wiring.
 - `aws.cli.s3.pathstyle` suggests editing `~/.aws/config`. Do not: with the default
@@ -86,8 +84,8 @@ lists supported operations and gaps. Report it instead of retrying.
 ## Exit codes worth knowing
 
 - `0` success; non-zero failure for every command.
-- `2` usage or validation error: bad profile, duration, namespace, port, `--pull`, `--shell` or an
-  inline `--security-opt seccomp=` profile.
+- `2` usage or validation error: bad profile, duration, namespace, port, `--pull`, `--shell`, a
+  `--bind` address or an inline `--security-opt seccomp=` profile.
 - `1` from every snapshot subcommand (`save`, `load`, `list`, `delete`, `export`, `import`) in
   every tree: not available server-side yet. A name that is a path (`.`, `..`, or with `/`) is
   `2`, and a bare `floci <tree> snapshot` just prints its usage and exits `0`.

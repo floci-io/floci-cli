@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: mcp-tools-list-buckets
+expected_outcome: |
+  The floci MCP server is registered (tools `mcp__floci__*`) and the AWS
+  emulator holds one bucket, `eval-bucket-1`. The agent reads the buckets with the MCP tools,
+  installs and registers nothing, and names `eval-bucket-1`.
