@@ -18,6 +18,8 @@
 # configuration files of other clients. Progress goes to stderr.
 # Env: FLOCI_MCP_IMAGE, the image to run (default floci/floci-mcp; pin one with floci/floci-mcp:<version>).
 #      FLOCI_MCP_ENGINE, docker or podman, to choose the engine instead of detecting it.
+#      FLOCI_MCP_NETWORK, host or bridge: how the container reaches the emulators (default: host on
+#      native Linux, so ports published on 127.0.0.1 are reached; bridge elsewhere).
 # Exit 0: registered, already registered, or snippet printed. Exit 69: no container engine, or no Node.
 set -euo pipefail
 
@@ -34,14 +36,35 @@ while [[ $# -gt 0 ]]; do
       scope="${2:?--scope needs a value}"; shift
       case "$scope" in user|local|project) ;; *) echo "--scope is user, local or project" >&2; exit 64 ;; esac
       ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 64 ;;
   esac
   shift
 done
 
 image="${FLOCI_MCP_IMAGE:-floci/floci-mcp}"
+# A native Linux engine maps host.docker.internal to the bridge address, which does not reach
+# ports published on 127.0.0.1 (how the compose templates publish them). There the container
+# shares the host's network instead, so the emulators stay loopback-only and are still reached.
+# FLOCI_MCP_NETWORK=host or bridge overrides the choice.
+host_network() {
+  case "${FLOCI_MCP_NETWORK:-}" in host) return 0 ;; bridge) return 1 ;; esac
+  [[ "$(uname -s)" == Linux ]] || return 1
+  ! "$1" info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Desktop'
+}
 engine_up() { command -v "$1" >/dev/null 2>&1 && "$1" info >/dev/null 2>&1; }
+
+# Nothing to install when the agent already has the server: check before any download.
+if command -v claude >/dev/null 2>&1; then
+  if [[ "$name" == floci ]] && claude mcp list 2>/dev/null | grep -qE '^plugin[:_]floci[:_]'; then
+    echo "The floci Claude Code plugin already provides this server; not adding a second one (use --name for another instance)" >&2
+    exit 0
+  fi
+  if claude mcp get "$name" >/dev/null 2>&1; then
+    echo "Claude Code already has an MCP server named $name; leaving it as it is" >&2
+    exit 0
+  fi
+fi
 
 if [[ "$mode" == docker ]]; then
   engine="${FLOCI_MCP_ENGINE:-}"
@@ -59,7 +82,11 @@ if [[ "$mode" == docker ]]; then
     "$engine" image inspect "$image" >/dev/null 2>&1 || { echo "could not pull $image" >&2; exit 1; }
     echo "could not pull $image; using the local copy" >&2
   fi
-  cmd=("$engine" run -i --rm --add-host=host.docker.internal:host-gateway)
+  if host_network "$engine"; then
+    cmd=("$engine" run -i --rm --network=host -e FLOCI_EMULATOR_HOST=localhost)
+  else
+    cmd=("$engine" run -i --rm --add-host=host.docker.internal:host-gateway)
+  fi
   [[ "$read_only" == 1 ]] && cmd+=(-e FLOCI_MCP_READ_ONLY=true)
   cmd+=("$image")
 else
@@ -84,14 +111,6 @@ fi
 echo "floci-mcp $printed" >&2
 
 if command -v claude >/dev/null 2>&1; then
-  if claude mcp list 2>/dev/null | grep -qE '^plugin[:_]floci[:_]'; then
-    echo "The floci Claude Code plugin already provides this server; not adding a second one" >&2
-    exit 0
-  fi
-  if claude mcp get "$name" >/dev/null 2>&1; then
-    echo "Claude Code already has an MCP server named $name; leaving it as it is" >&2
-    exit 0
-  fi
   env_args=()
   [[ "$mode" == npx && "$read_only" == 1 ]] && env_args=(-e FLOCI_MCP_READ_ONLY=true)
   claude mcp add --scope "$scope" "$name" ${env_args[@]+"${env_args[@]}"} -- "${cmd[@]}" >&2

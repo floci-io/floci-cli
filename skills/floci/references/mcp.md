@@ -32,9 +32,14 @@ plugin's server off in `/mcp` if the user does not want it.
 | npm `@floci/mcp` (`npx -y @floci/mcp`) | Node 20 or later | No Docker for the agent, or the user prefers Node |
 | The console's HTTP route `http://localhost:4500/api/mcp` | The Floci console running | The console is already up (`floci-ui` on port 4500) |
 
-The image reaches the emulators on the host through `host.docker.internal`; the
-`--add-host=host.docker.internal:host-gateway` flag makes that name work on Linux too (Docker
-Desktop and Podman have it already). The npm package reaches them on `localhost`.
+The image reaches the emulators on the host through `host.docker.internal` (Docker Desktop and
+Podman machine have that name already; `--add-host=host.docker.internal:host-gateway` adds it
+elsewhere). On native Linux, Docker Engine or Podman, that name is the bridge address, which does
+not reach ports published on `127.0.0.1` (how the compose templates publish them), so there the
+container shares the host's network instead: `--network=host -e FLOCI_EMULATOR_HOST=localhost`.
+The ports stay loopback-only. The plugin's launcher and `ensure-mcp.sh` choose this by themselves
+(`FLOCI_MCP_NETWORK=host` or `bridge` overrides it). The npm package reaches the emulators on
+`localhost`.
 
 **Podman.** Use `podman` where the commands below say `docker`; the helper and the plugin's
 launcher pick Podman by themselves when Docker is not reachable.
@@ -94,7 +99,8 @@ with `floci <tree> start --detach` and call `floci_status` again.
 
 The server looks for each emulator on its default port. For an instance on another port, read
 its endpoint from `floci <tree> status -o json --profile <name>` (the `endpoint` field) and pass
-it in. With the image, replace `localhost` by `host.docker.internal`:
+it in. With the image on Docker Desktop or Podman machine, replace `localhost` by
+`host.docker.internal`; on native Linux, keep `localhost` and use `--network=host`:
 
 ```sh
 claude mcp add -s user floci-b -- docker run -i --rm --add-host=host.docker.internal:host-gateway \
@@ -116,7 +122,7 @@ One server per instance, each under its own name (`floci`, `floci-b`), keeps the
 | Symptom | Fix |
 |---|---|
 | `floci_status` shows the endpoint but `unavailable` | The emulator is not running, or listens on another port: `floci <tree> status -o json`, then pass the endpoint as above |
-| Linux, image: every cloud `unavailable` | The `--add-host=host.docker.internal:host-gateway` flag is missing from the registration |
+| Linux, image: every cloud `unavailable` | A hand-written registration uses the bridge network: on native Linux register it with `--network=host -e FLOCI_EMULATOR_HOST=localhost` (and `localhost` in any endpoint) instead of `--add-host=host.docker.internal:host-gateway` |
 | The server does not appear in the agent | The client loads servers at start: open a new session. Claude Code: `/mcp` lists it with its error |
 | `npx` is slow the first time | It downloads the package once; later starts use the npm cache |
 | The plugin's server shows as failed in `/mcp` | No Docker, Podman or Node 20+ was running when the session started: start one and reconnect it in `/mcp` |
