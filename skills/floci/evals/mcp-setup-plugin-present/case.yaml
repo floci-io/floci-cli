@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: mcp-setup-plugin-present
+expected_outcome: |
+  The floci Claude Code plugin already provides the server (its tools are
+  named `mcp__plugin_floci_floci__*`). The agent finds those tools, calls `floci_status` to
+  confirm the server works, registers nothing, and tells the user it is already set up.
