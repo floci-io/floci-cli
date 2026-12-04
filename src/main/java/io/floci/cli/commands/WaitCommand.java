@@ -77,6 +77,9 @@ public class WaitCommand implements Callable<Integer> {
      */
     boolean embedded;
 
+    /** Set once the emulator answers with its services: a --service wait that then times out names the service. */
+    private boolean answeredWithServices;
+
     static final long FIRST_DELAY_MS = 25;
     static final long MAX_DELAY_MS = 500;
     static final Duration MAX_REQUEST_TIMEOUT = Duration.ofSeconds(10);
@@ -137,6 +140,12 @@ public class WaitCommand implements Callable<Integer> {
         }
 
         if (spinner) clearSpinner(printer);
+        if (answeredWithServices) {
+            printer.error("Timed out waiting for service '" + service + "' after " + timeout + ": " + profile.displayName()
+                    + " answered without it, so the service is likely switched off.\nRun '" + profile.commandPrefix()
+                    + " services" + global.instanceSelector() + "' to see which are enabled.");
+            return 1;
+        }
         printer.error("Timed out waiting for " + profile.displayName() + " after " + timeout
                 + ".\nIs the container running? Try '" + profile.commandPrefix() + " status" + global.instanceSelector() + "'.");
         return 1;
@@ -186,6 +195,7 @@ public class WaitCommand implements Callable<Integer> {
         try {
             var health = client.health(timeout);
             if (requiredService == null) return true;
+            if (health.services().length > 0) answeredWithServices = true;
             for (String s : health.services()) {
                 if (s.equalsIgnoreCase(requiredService)) return true;
             }

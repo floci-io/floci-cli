@@ -225,4 +225,61 @@ class WaitCommandTimingTest {
         assertEquals(2, r.exit());
         assertTrue(r.err().contains("Invalid duration 'abc'"), r.err());
     }
+
+    /** The emulator lists its services but not this one: the timeout names the service, not the container. */
+    @Test
+    void aServiceTimeoutWhileTheEmulatorIsUpNamesTheService() throws Exception {
+        HttpServer server = answering("{\"status\":\"UP\",\"services\":{\"s3\":\"running\",\"sqs\":\"available\"}}");
+        try {
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            // Proves the stub answers and warms the JVM, so the 300 ms wait below gets an answer too.
+            assertEquals(0, waitWith("--service", "s3", "--endpoint", endpoint).exit());
+            Out r = waitWith("--service", "sqs", "--timeout", "300ms", "--endpoint", endpoint);
+
+            assertEquals(1, r.exit());
+            assertTrue(r.err().contains("Timed out waiting for service 'sqs' after 300ms: Floci AWS answered without it, so the service is likely switched off.\n"
+                    + "Run 'floci services --endpoint " + endpoint + "' to see which are enabled."), r.err());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Images that report no services (floci-az before 0.18.0) give no sign of a switched-off one. */
+    @Test
+    void aServiceTimeoutWithNoServicesReportedStillAsksAboutTheContainer() throws Exception {
+        HttpServer server = answering("{\"status\":\"UP\"}");
+        try {
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertEquals(0, waitWith("--endpoint", endpoint).exit());
+            Out r = waitWith("--service", "sqs", "--timeout", "300ms", "--endpoint", endpoint);
+
+            assertEquals(1, r.exit());
+            assertTrue(r.err().contains("Timed out waiting for Floci AWS after 300ms.\n"
+                    + "Is the container running? Try 'floci status --endpoint " + endpoint + "'."), r.err());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aServiceTimeoutWithNothingAnsweringStillAsksAboutTheContainer() throws Exception {
+        String endpoint = closedEndpoint();
+        Out r = waitWith("--service", "sqs", "--timeout", "300ms", "--endpoint", endpoint);
+
+        assertEquals(1, r.exit());
+        assertTrue(r.err().contains("Timed out waiting for Floci AWS after 300ms.\n"
+                + "Is the container running? Try 'floci status --endpoint " + endpoint + "'."), r.err());
+    }
+
+    private static HttpServer answering(String body) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] bytes = body.getBytes();
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        return server;
+    }
 }
