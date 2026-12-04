@@ -3,7 +3,9 @@ package io.floci.cli.commands;
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
 import io.floci.cli.docker.DockerClient;
+import io.floci.cli.http.EmulatorDownException;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.WrongEmulatorException;
 import io.floci.cli.output.Ansi;
 import io.floci.cli.output.Glyphs;
 import io.floci.cli.output.OutputFormat;
@@ -55,6 +57,12 @@ public class ServicesCommand implements Callable<Integer> {
         try {
             var health = client.health();
             services = Arrays.asList(health.services());
+        } catch (WrongEmulatorException e) {
+            printer.error(e.getMessage());
+            return 1;
+        } catch (EmulatorDownException e) {
+            printer.error(e.getMessage() + "\nCheck '" + profile.commandPrefix() + " logs" + global.instanceSelector() + "' for the cause.");
+            return 1;
         } catch (Exception e) {
             printer.error("Could not reach " + profile.displayName() + " at " + effectiveEndpoint
                     + ".\nIs " + profile.displayName() + " running? Try '" + profile.commandPrefix() + " start" + global.instanceSelector() + "'.");
