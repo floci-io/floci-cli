@@ -142,7 +142,7 @@ public class WaitCommand implements Callable<Integer> {
         if (spinner) clearSpinner(printer);
         if (answeredWithServices) {
             printer.error("Timed out waiting for service '" + service + "' after " + timeout + ": " + profile.displayName()
-                    + " answered without it, so the service is likely switched off.\nRun '" + profile.commandPrefix()
+                    + " answered without it, so the service is likely switched off or unknown.\nRun '" + profile.commandPrefix()
                     + " services" + global.instanceSelector() + "' to see which are enabled.");
             return 1;
         }

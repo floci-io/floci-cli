@@ -237,8 +237,24 @@ class WaitCommandTimingTest {
             Out r = waitWith("--service", "sqs", "--timeout", "300ms", "--endpoint", endpoint);
 
             assertEquals(1, r.exit());
-            assertTrue(r.err().contains("Timed out waiting for service 'sqs' after 300ms: Floci AWS answered without it, so the service is likely switched off.\n"
+            assertTrue(r.err().contains("Timed out waiting for service 'sqs' after 300ms: Floci AWS answered without it, so the service is likely switched off or unknown.\n"
                     + "Run 'floci services --endpoint " + endpoint + "' to see which are enabled."), r.err());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Emulators list a switched-off service as "available" and leave out a name they don't know, such as a typo. */
+    @Test
+    void aServiceTimeoutForAnUnlistedNameSaysItMayBeUnknown() throws Exception {
+        HttpServer server = answering("{\"status\":\"UP\",\"services\":{\"s3\":\"running\",\"sqs\":\"available\"}}");
+        try {
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertEquals(0, waitWith("--service", "s3", "--endpoint", endpoint).exit());
+            Out r = waitWith("--service", "sqss", "--timeout", "300ms", "--endpoint", endpoint);
+
+            assertEquals(1, r.exit());
+            assertTrue(r.err().contains("Timed out waiting for service 'sqss' after 300ms: Floci AWS answered without it, so the service is likely switched off or unknown.\n"), r.err());
         } finally {
             server.stop(0);
         }
