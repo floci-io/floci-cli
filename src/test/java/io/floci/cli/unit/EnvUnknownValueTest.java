@@ -2,6 +2,7 @@ package io.floci.cli.unit;
 
 import io.floci.cli.FlociCli;
 import io.floci.cli.config.ProfileStore;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -9,6 +10,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -67,5 +69,20 @@ class EnvUnknownValueTest {
         String expected = stdout;
         assertEquals(0, run(variant), stderr);
         assertEquals(expected, stdout);
+    }
+
+    /** Service names are plain ASCII words: a Turkish default locale lowercases "IAM" with a dotless i. */
+    @Test
+    void serviceNamesDoNotDependOnTheDefaultLocale() {
+        Locale before = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            assertEquals(0, run("gcp env --service FIRESTORE,IAM"), stderr);
+            assertTrue(stdout.contains("FIRESTORE_EMULATOR_HOST") && stdout.contains("IAM_EMULATOR_HOST"), stdout);
+            assertEquals(0, run("az env --service FUNCTIONS,APP-CONFIG"), stderr);
+            assertTrue(stdout.contains("AZURE_FUNCTIONS_ENDPOINT") && stdout.contains("AZURE_APP_CONFIGURATION_ENDPOINT"), stdout);
+        } finally {
+            Locale.setDefault(before);
+        }
     }
 }

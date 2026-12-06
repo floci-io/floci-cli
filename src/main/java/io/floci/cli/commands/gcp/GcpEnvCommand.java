@@ -13,6 +13,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -91,7 +92,7 @@ public class GcpEnvCommand implements Callable<Integer> {
         if (serviceFilter != null && !serviceFilter.isBlank()) {
             List<String> result = new ArrayList<>();
             for (String s : serviceFilter.split(",")) {
-                String svc = s.trim().toLowerCase();
+                String svc = s.trim().toLowerCase(Locale.ROOT);
                 if (ALL_SERVICES.contains(svc)) result.add(svc);
                 else if (!svc.isEmpty()) result.add(s.trim());
             }
