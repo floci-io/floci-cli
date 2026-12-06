@@ -2,6 +2,8 @@ package io.floci.cli.unit;
 
 import com.sun.net.httpserver.HttpServer;
 import io.floci.cli.ProductProfile;
+import io.floci.cli.commands.WaitCommand;
+import io.floci.cli.docker.DockerClient;
 import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.doctor.CheckStatus;
 import io.floci.cli.doctor.checks.EndpointReachableCheck;
@@ -13,13 +15,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import picocli.CommandLine;
 
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -305,6 +311,40 @@ class ControlPlaneFallbackTest {
 
         route("GET /_floci/health", 200, "{\"services\":[\"s3\",\"sqs\"]}");
         assertArrayEquals(new String[]{"s3", "sqs"}, client(ProductProfile.AWS).health().services());
+    }
+
+    /** The contract reports a disabled service as "available": it is left out, and any other status is kept. */
+    @Test
+    void aServiceReportedAsAvailableIsDisabledAndLeftOut() throws Exception {
+        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"aws\",\"services\":{\"s3\":\"running\",\"sqs\":\"available\",\"sns\":\"running\"}}");
+        assertArrayEquals(new String[]{"s3", "sns"}, client(ProductProfile.AWS).health().services());
+
+        route("GET /_floci/health", 200, HEALTH_UP);
+        assertArrayEquals(new String[]{"storage"}, client(ProductProfile.OCI).health().services());
+    }
+
+    @Test
+    void waitForADisabledServiceTimesOut() {
+        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"aws\",\"services\":{\"s3\":\"running\",\"sqs\":\"available\"}}");
+        DockerClient noContainer = new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return Optional.empty();
+            }
+        };
+        PrintStream out = System.out;
+        PrintStream err = System.err;
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(new ByteArrayOutputStream()));
+        System.setErr(new PrintStream(errBuf));
+        try {
+            assertEquals(0, new CommandLine(new WaitCommand(ProductProfile.AWS, noContainer)).execute("--service", "s3", "--endpoint", endpoint()));
+            assertEquals(1, new CommandLine(new WaitCommand(ProductProfile.AWS, noContainer)).execute("--service", "sqs", "--timeout", "300ms", "--endpoint", endpoint()));
+            assertTrue(errBuf.toString().contains("Timed out waiting"), errBuf.toString());
+        } finally {
+            System.setOut(out);
+            System.setErr(err);
+        }
     }
 
     // ---- doctor ------------------------------------------------------------------------------

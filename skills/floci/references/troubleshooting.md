@@ -29,6 +29,7 @@ profile with a different `--port` rather than stopping containers you did not st
 Read `logs`. First pulls of the image and of child images (Lambda runtimes, postgres, k3s) can
 be slow; raise `--timeout`. `wait --service <name>` waits for one service on AWS, GCP and
 OCI; an unknown name, or any name on Azure, just times out.
+`wait --service` on a service switched off (see docker.md) times out as well.
 
 **Requests reach real cloud**
 Most common cause is a fresh shell without the `eval`. Re-run the `env` command in the same
