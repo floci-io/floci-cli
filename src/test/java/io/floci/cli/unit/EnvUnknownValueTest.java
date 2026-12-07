@@ -45,6 +45,7 @@ class EnvUnknownValueTest {
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
             "gcp env --service pubusb | Unknown service 'pubusb'",
             "gcp env --service gcs,\tPubUsb | Unknown service 'PubUsb'",
+            "gcp env --service firebase | iam or firebaseauth.",
             "az env --service blob,\tBlobb | Unknown service 'Blobb'",
             "az env --format sdkvars | Unknown format 'sdkvars'",
             "az env --format Sdk_Vars | Unknown format 'Sdk_Vars'",
@@ -69,6 +70,21 @@ class EnvUnknownValueTest {
         String expected = stdout;
         assertEquals(0, run(variant), stderr);
         assertEquals(expected, stdout);
+    }
+
+    /** floci-gcp serves Firebase Auth; the Firebase Admin SDKs read the variable as host:port, without a scheme. */
+    @Test
+    void firebaseAuthIsAKnownService() {
+        assertEquals(0, run("gcp env --service gcs,firebaseauth"), stderr);
+        assertTrue(stdout.contains("export STORAGE_EMULATOR_HOST='http://localhost:1'"), stdout);
+        assertTrue(stdout.contains("export FIREBASE_AUTH_EMULATOR_HOST='localhost:1'"), stdout);
+    }
+
+    /** Like iam, firebaseauth is printed only when --service names it. */
+    @Test
+    void firebaseAuthIsOptIn() {
+        assertEquals(0, run("gcp env"), stderr);
+        assertFalse(stdout.contains("FIREBASE_AUTH"), stdout);
     }
 
     /** Service names are plain ASCII words: a Turkish default locale lowercases "IAM" with a dotless i. */

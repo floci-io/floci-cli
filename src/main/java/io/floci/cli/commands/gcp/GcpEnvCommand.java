@@ -26,13 +26,13 @@ import java.util.concurrent.Callable;
 public class GcpEnvCommand implements Callable<Integer> {
 
     private static final Set<String> ALL_SERVICES =
-            Set.of("gcs", "pubsub", "firestore", "datastore", "secretmanager", "iam");
+            Set.of("gcs", "pubsub", "firestore", "datastore", "secretmanager", "iam", "firebaseauth");
 
     @Mixin
     GlobalOptions global = new GlobalOptions(ProductProfile.GCP);
 
     @Option(names = {"--service"},
-            description = "Comma-separated services: gcs,pubsub,firestore,datastore,secretmanager,iam",
+            description = "Comma-separated services: gcs,pubsub,firestore,datastore,secretmanager,iam,firebaseauth",
             paramLabel = "<csv>")
     String serviceFilter;
 
@@ -58,7 +58,7 @@ public class GcpEnvCommand implements Callable<Integer> {
         List<String> requestedServices = resolveServices();
         for (String svc : requestedServices) {
             if (!ALL_SERVICES.contains(svc)) {
-                printer.error("Unknown service '" + svc + "'.\nUse --service with gcs, pubsub, firestore, datastore, secretmanager or iam.");
+                printer.error("Unknown service '" + svc + "'.\nUse --service with gcs, pubsub, firestore, datastore, secretmanager, iam or firebaseauth.");
                 return 2;
             }
         }
@@ -109,6 +109,7 @@ public class GcpEnvCommand implements Callable<Integer> {
             case "datastore"     -> "DATASTORE_EMULATOR_HOST";
             case "secretmanager" -> "SECRET_MANAGER_EMULATOR_HOST";
             case "iam"           -> "IAM_EMULATOR_HOST";
+            case "firebaseauth"  -> "FIREBASE_AUTH_EMULATOR_HOST";
             default              -> service.toUpperCase().replace('-', '_') + "_EMULATOR_HOST";
         };
     }

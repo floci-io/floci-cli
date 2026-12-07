@@ -6,8 +6,9 @@ image `floci/floci-gcp`. Default project: `floci-local`.
 ## Wiring for SDKs
 
 `eval "$(floci gcp env -o text)"` exports a fixed set of emulator host variables (Storage,
-Pub/Sub, Firestore, Datastore, Secret Manager). `IAM_EMULATOR_HOST` is only added when
-requested with `--service`, e.g. `--service gcs,pubsub,iam`:
+Pub/Sub, Firestore, Datastore, Secret Manager). `IAM_EMULATOR_HOST` and
+`FIREBASE_AUTH_EMULATOR_HOST` are only added when requested with `--service`, e.g.
+`--service gcs,pubsub,iam,firebaseauth`:
 
 | Variable | Service |
 |----------|---------|
@@ -17,13 +18,12 @@ requested with `--service`, e.g. `--service gcs,pubsub,iam`:
 | `DATASTORE_EMULATOR_HOST` | Datastore |
 | `SECRET_MANAGER_EMULATOR_HOST` | Secret Manager |
 | `IAM_EMULATOR_HOST` | IAM |
+| `FIREBASE_AUTH_EMULATOR_HOST` | Firebase Auth (read by the Firebase Admin SDKs) |
 
 Emulator-variable support depends on the service and SDK. Do not assume an exported
 variable redirects a client or disables credential lookup. Python Secret Manager ignores
 `SECRET_MANAGER_EMULATOR_HOST`: configure its endpoint and credentials explicitly, as below.
-Pass `project="floci-local"` (or any id) explicitly to clients. Firebase Auth uses
-`FIREBASE_AUTH_EMULATOR_HOST=localhost:4588`, which `floci gcp env` does not export: set it
-yourself when the app uses the Firebase Admin SDK.
+Pass `project="floci-local"` (or any id) explicitly to clients.
 
 SDKs without an emulator variable (Cloud Run, Cloud Functions, KMS, Logging, Tasks, BigQuery,
 etc.) need the endpoint set on the client: `http://localhost:4588` for REST, `localhost:4588`
