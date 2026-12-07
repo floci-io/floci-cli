@@ -21,6 +21,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -384,5 +385,36 @@ class ControlPlaneFallbackTest {
         assertEquals(CheckStatus.fail, r.status());
         assertTrue(r.message().contains("answered as floci-gcp, expected floci-az (az)"), r.message());
         assertNotNull(r.fix());
+    }
+
+    /** floci-az answers DOWN with a 503 and a problems map when a service cannot serve: start cannot help. */
+    @Test
+    void doctorShowsWhatADownEmulatorReportsAndPointsAtItsLogs() {
+        route("GET /_floci/health", 503,
+                "{\"status\":\"DOWN\",\"cloud\":\"az\",\"problems\":{\"servicebus\":\"sidecar did not start\"}}");
+
+        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ).run(endpoint(), "floci-az-2", " --container floci-az-2");
+
+        assertEquals(CheckStatus.fail, r.status());
+        assertEquals("Floci Azure at " + endpoint() + " reports itself DOWN: servicebus: sidecar did not start.", r.message());
+        assertEquals("Check 'floci az logs --container floci-az-2' for the cause.", r.fix());
+    }
+
+    /** A 503 without the contract's status, or nothing listening, is no emulator reporting DOWN. */
+    @Test
+    void doctorStillSuggestsStartWhenNoEmulatorAnswers() throws Exception {
+        route("GET /_floci/health", 503, "Service Unavailable");
+        String closed;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            closed = "http://127.0.0.1:" + socket.getLocalPort();
+        }
+
+        for (String endpoint : List.of(endpoint(), closed)) {
+            CheckResult r = new EndpointReachableCheck(ProductProfile.AZ).run(endpoint, "floci-az-2", " --container floci-az-2");
+
+            assertEquals(CheckStatus.fail, r.status());
+            assertEquals("GET /_floci/health at " + endpoint + " did not return 200", r.message());
+            assertEquals("Is Floci running? Try 'floci az start --container floci-az-2'.", r.fix());
+        }
     }
 }

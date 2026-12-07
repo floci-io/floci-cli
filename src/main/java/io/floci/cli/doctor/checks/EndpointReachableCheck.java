@@ -3,6 +3,7 @@ package io.floci.cli.doctor.checks;
 import io.floci.cli.ProductProfile;
 import io.floci.cli.doctor.Check;
 import io.floci.cli.doctor.CheckResult;
+import io.floci.cli.http.EmulatorDownException;
 import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.WrongEmulatorException;
 
@@ -59,6 +60,9 @@ public class EndpointReachableCheck implements Check {
         } catch (WrongEmulatorException e) {
             String[] lines = e.getMessage().split("\n", 2);
             return CheckResult.fail("endpoint.reachable", lines[0], lines.length > 1 ? lines[1] : null);
+        } catch (EmulatorDownException e) {
+            return CheckResult.fail("endpoint.reachable", e.getMessage(),
+                    "Check '" + commandPrefix + " logs" + selector + "' for the cause.");
         } catch (Exception e) {
             // The health body could not be read as JSON, or the request failed. Only then ask the
             // cheaper status-only question, so a reachable server with an odd body still passes.
