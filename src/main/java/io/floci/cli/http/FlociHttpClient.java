@@ -241,14 +241,14 @@ public class FlociHttpClient {
     }
 
     /** A 503 with the contract's {@code status}: the emulator answered and reports itself unhealthy. */
-    private FlociException down(String body, String path) {
+    private EmulatorDownException down(String body, String path) {
         List<String> problems = new ArrayList<>();
         JsonNode list = lenientJson(body).path("problems");
         if (list.isArray()) list.forEach(p -> problems.add(p.isTextual() ? p.asText() : p.toString()));
+        else list.properties().forEach(p -> problems.add(p.getKey() + ": " + (p.getValue().isTextual() ? p.getValue().asText() : p.getValue())));
         String name = product != null ? product.displayName() : "Floci";
-        return new FlociException(name + " at " + endpoint + " reports itself DOWN"
-                + (problems.isEmpty() ? "" : ": " + String.join("; ", problems)) + ".\n"
-                + "Check '" + commandPrefix + " logs' for the cause.", 503);
+        return new EmulatorDownException(name + " at " + endpoint + " reports itself DOWN"
+                + (problems.isEmpty() ? "" : ": " + String.join("; ", problems)) + ".");
     }
 
     // Older images report services as an array of names; the contract reports a
