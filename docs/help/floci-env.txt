@@ -5,7 +5,8 @@ Print AWS environment variables to connect to Floci AWS
       --container=<name>   Floci container name (default: floci)
       --endpoint=<url>     Floci server endpoint URL (default: http://localhost:4566)
   -h, --help               Show this help message and exit.
-      --host=<host>        Hostname for the AWS endpoint URL (default: localhost.floci.io)
+      --host=<host>        Override the endpoint hostname (or set FLOCI_HOST).
+                           Default: selected host; localhost.floci.io for loopback.
       --json               Shorthand for --output json
       --no-color           Disable ANSI colors
       --no-emoji           Plain ASCII marks instead of Unicode ones (the default when output is

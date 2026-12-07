@@ -8,7 +8,9 @@ import io.floci.cli.output.Printer;
 import io.floci.cli.output.ShellExport;
 import picocli.CommandLine.*;
 
+import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URL;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -24,10 +26,10 @@ public class EnvCommand implements Callable<Integer> {
     GlobalOptions global = new GlobalOptions();
 
     @Option(names = {"--host"},
-            description = "Hostname for the AWS endpoint URL (default: localhost.floci.io)",
-            defaultValue = "${FLOCI_HOST:-localhost.floci.io}",
+            description = {"Override the endpoint hostname (or set FLOCI_HOST).",
+                    "Default: selected host; localhost.floci.io for loopback."},
             paramLabel = "<host>")
-    String host;
+    String host = System.getenv("FLOCI_HOST");
 
     @Option(names = {"--region"},
             description = "AWS region (default: us-east-1)",
@@ -48,15 +50,14 @@ public class EnvCommand implements Callable<Integer> {
     public EnvCommand(DockerClient docker) { this.docker = docker; }
 
     @Override
-    public Integer call() {
+    public Integer call() throws MalformedURLException {
         Printer printer = global.printer();
         if (!ShellExport.isSupported(shell)) {
             printer.error(ShellExport.unsupported(shell));
             return 2;
         }
         String effectiveEndpoint = global.resolvedEndpoint(docker, printer::warn);
-        int port = extractPort(effectiveEndpoint);
-        String endpointUrl = "http://" + host + ":" + port;
+        String endpointUrl = endpointUrl(effectiveEndpoint);
 
         Map<String, String> vars = new LinkedHashMap<>();
         vars.put("AWS_ENDPOINT_URL", endpointUrl);
@@ -77,12 +78,20 @@ public class EnvCommand implements Callable<Integer> {
         return 0;
     }
 
-    private int extractPort(String endpoint) {
-        try {
-            int port = URI.create(endpoint).getPort();
-            return port == -1 ? 4566 : port;
-        } catch (Exception e) {
-            return 4566;
+    private String endpointUrl(String endpoint) throws MalformedURLException {
+        String url = endpoint.contains("://") ? endpoint : "http://" + endpoint;
+        String exportHost = host;
+        if (exportHost == null) {
+            if (!GlobalOptions.isLoopback(url)) return url;
+            exportHost = "localhost.floci.io";
         }
+        // URL accepts Compose hostnames with underscores; URI cannot split their authority.
+        URL parsed = URL.of(URI.create(url), null);
+        String authority = (parsed.getUserInfo() == null ? "" : parsed.getUserInfo() + "@")
+                + exportHost + (parsed.getPort() == -1 ? "" : ":" + parsed.getPort());
+        // Replace only the authority, retaining the scheme and the raw, possibly encoded suffix.
+        int authorityStart = url.indexOf("://") + 3;
+        return url.substring(0, authorityStart) + authority
+                + url.substring(authorityStart + parsed.getAuthority().length());
     }
 }

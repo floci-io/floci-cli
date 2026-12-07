@@ -567,7 +567,12 @@ Compose service under another name) counts as up when it answers.
 ### `floci env`
 
 Prints AWS environment variables pointing at the running Floci instance. The default
-hostname is `localhost.floci.io` (resolves to `127.0.0.1`, enables virtual-hosted S3 bucket names).
+hostname for a loopback endpoint is `localhost.floci.io` (resolves to `127.0.0.1`, enables
+virtual-hosted S3 bucket names). Remote endpoints keep their hostname. The endpoint's scheme
+and port are preserved, including the HTTP/HTTPS default port when no port is specified.
+`--host` (or `FLOCI_HOST`) overrides only the hostname.
+Compose hostnames such as `floci_aws` retain their explicit port. AWS env inputs without
+a scheme, such as `localhost:4566`, use `http://`.
 
 ```sh
 eval $(floci env)                          # bash/zsh: sets all four AWS vars
@@ -575,6 +580,7 @@ floci env --shell fish | source            # fish
 floci env --shell powershell | Invoke-Expression  # PowerShell
 
 floci env --host myhost.local              # custom hostname
+floci aws env --endpoint https://remote.example:14566  # use a custom endpoint URL
 floci env --region eu-west-1              # custom region (default: us-east-1)
 floci env -o json                          # structured output for scripts
 ```
