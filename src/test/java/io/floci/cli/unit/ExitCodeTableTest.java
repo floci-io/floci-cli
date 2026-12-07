@@ -55,6 +55,10 @@ class ExitCodeTableTest {
             "2, snapshot delete a/b",
             "2, gcp snapshot save a/b",
             "2, az setup --container ../escape",
+            // Rejected before the instance is looked up, so a missing one does not make them 1.
+            "2, gcp env --container floci-env-test-none --service pubusb",
+            "2, az env --container floci-env-test-none --service blobb",
+            "2, az env --container floci-env-test-none --format sdkvars",
             // It ran and the answer is no.
             "1, config profile show no-such-profile",
             "1, config profile edit no-such-profile",

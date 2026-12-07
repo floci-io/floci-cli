@@ -1041,7 +1041,7 @@ Where a command's codes carry a specific meaning a script can rely on:
 | `config validate` | no errors (warnings allowed) | errors found, or the file cannot be read | bad flag |
 | `config profile ...` | done | not found, already exists, cannot be read, or (for `edit`) no editor is set, the editor failed or the file no longer parses | unknown action, missing or invalid profile name, `--port` out of range |
 | `config default-product` | saved | the file cannot be written | not `aws`, `gcp`, `az` or `oci` |
-| `env` | variables printed | the selected container has no known endpoint | `--shell` is not supported |
+| `env` | variables printed | the selected container has no known endpoint | `--shell` is not supported, `--service` names an unknown service (`gcp`, `az`) or `--format` is not `connection-string` or `sdk-vars` (`az`) |
 | `completion` | script printed | | the shell is not `bash` or `zsh` |
 | `snapshot ...` | done | failed, or the server has no snapshot API yet | invalid snapshot name |
 

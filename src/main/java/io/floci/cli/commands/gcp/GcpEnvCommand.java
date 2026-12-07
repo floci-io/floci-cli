@@ -13,6 +13,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -54,12 +55,17 @@ public class GcpEnvCommand implements Callable<Integer> {
             printer.error(ShellExport.unsupported(shell));
             return 2;
         }
+        List<String> requestedServices = resolveServices();
+        for (String svc : requestedServices) {
+            if (!ALL_SERVICES.contains(svc)) {
+                printer.error("Unknown service '" + svc + "'.\nUse --service with gcs, pubsub, firestore, datastore, secretmanager or iam.");
+                return 2;
+            }
+        }
         String effectiveEndpoint = global.resolvedEndpoint(docker, printer::warn);
         String host = extractHost(effectiveEndpoint);
         int port = extractPort(effectiveEndpoint);
         String hostPort = host + ":" + port;
-
-        List<String> requestedServices = resolveServices();
 
         Map<String, String> vars = new LinkedHashMap<>();
         for (String svc : requestedServices) {
@@ -86,8 +92,9 @@ public class GcpEnvCommand implements Callable<Integer> {
         if (serviceFilter != null && !serviceFilter.isBlank()) {
             List<String> result = new ArrayList<>();
             for (String s : serviceFilter.split(",")) {
-                String svc = s.trim().toLowerCase();
+                String svc = s.trim().toLowerCase(Locale.ROOT);
                 if (ALL_SERVICES.contains(svc)) result.add(svc);
+                else if (!svc.isEmpty()) result.add(s.trim());
             }
             return result;
         }
