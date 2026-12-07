@@ -1047,7 +1047,7 @@ Where a command's codes carry a specific meaning a script can rely on:
 | `config validate` | no errors (warnings allowed) | errors found, or the file cannot be read | bad flag |
 | `config profile ...` | done | not found, already exists, cannot be read, or (for `edit`) no editor is set, the editor failed or the file no longer parses | unknown action, missing or invalid profile name, `--port` out of range |
 | `config default-product` | saved | the file cannot be written | not `aws`, `gcp`, `az` or `oci` |
-| `env` | variables printed | the selected container has no known endpoint | `--shell` is not supported |
+| `env` | variables printed | the selected container has no known endpoint | `--shell` is not supported, `--service` names an unknown service (`gcp`, `az`) or `--format` is not `connection-string` or `sdk-vars` (`az`) |
 | `completion` | script printed | | the shell is not `bash` or `zsh` |
 | `snapshot ...` | done | failed, or the server has no snapshot API yet | invalid snapshot name |
 
@@ -1161,7 +1161,9 @@ Codex, Cursor, Kiro, Gemini CLI and others) to work with Floci: install and driv
 `oci` and the SDKs to the emulators without touching real cloud, write `docker run` commands and Compose files, run
 several instances side by side, and look things up in the published documentation of each emulator
 ([AWS](https://floci.io/floci/), [Azure](https://floci.io/floci-az/), [GCP](https://floci.io/floci-gcp/),
-[OCI](https://floci.io/floci-oci/)) instead of guessing.
+[OCI](https://floci.io/floci-oci/)) instead of guessing. It also sets up the
+[Floci MCP server](https://github.com/floci-io/floci-ui#mcp-server-for-ai-agents), which gives the agent tools over
+every emulator service.
 
 ```sh
 # Any supported agent (asks which ones to install it for)
@@ -1171,6 +1173,11 @@ npx skills add floci-io/floci-cli
 /plugin marketplace add floci-io/floci-cli
 /plugin install floci@floci
 ```
+
+The Claude Code plugin also starts the Floci MCP server: its `scripts/floci-mcp.sh` runs the `floci/floci-mcp` image
+with Docker or Podman, or the `@floci/mcp` npm package with Node, whichever your machine has (the first start pulls
+the image or the package). Turn it off in `/mcp` if you do not want it. With any other agent, the skill's
+`scripts/ensure-mcp.sh` installs and registers it, or prints the configuration for your client.
 
 In [Kiro](https://kiro.dev), install it as a power: Powers panel, **Add Custom Power**, **Import power from GitHub**,
 and enter `https://github.com/floci-io/floci-cli`. The `plugin.json` at the repository root is the
@@ -1184,7 +1191,8 @@ Or copy the `skills/floci/` directory into your agent's skills directory (for ex
 | `SKILL.md` | Lifecycle, safety rules (fake credentials only, verify the endpoint, explicit product tree) and when to read what |
 | `references/` | One page per cloud, plus Docker and Compose, multiple instances and namespaces, CI, troubleshooting, and how to find a page in the docs |
 | `assets/compose/` | Compose templates for each emulator and for all four together |
-| `scripts/` | `install-floci.sh` and `ensure-running.sh` (bash) |
+| `references/mcp.md` | Installing and registering the Floci MCP server in each client, instances on other ports, troubleshooting |
+| `scripts/` | `install-floci.sh`, `ensure-running.sh`, `ensure-mcp.sh` and `floci-mcp.sh`, the MCP launcher the plugin runs (bash) |
 
 The skill follows the CLI: `SkillDocsTest` checks every `floci` command it quotes against the real command tree.
 
@@ -1229,7 +1237,8 @@ The only network requests they make are the ones needed to do what you asked:
 |---|---|---|
 | Release check | `api.github.com` | At most once every 24 hours from an interactive terminal, and on `floci update`. Turn it off with `FLOCI_NO_UPDATE_CHECK=1`; it is off in CI and for piped output |
 | Binary download | `github.com` (release assets) | Only when you run `floci update` or the install script |
-| Image pull | Your container registry (Docker Hub by default) | When `docker` pulls an emulator image on `floci start` |
+| Image pull | Your container registry (Docker Hub by default) | When `docker` pulls an emulator image on `floci start`, or the `floci/floci-mcp` image for the MCP server (the Claude Code plugin's launcher and `ensure-mcp.sh`) |
+| Package download | `registry.npmjs.org` | Only when the MCP server runs with `npx -y @floci/mcp` (set up that way, or the plugin's launcher on a machine with Node but no Docker or Podman) |
 | Name lookup | DNS for `localhost.floci.io`, which answers `127.0.0.1` | When a tool uses the endpoint that `floci env` prints for AWS |
 | Documentation pages | `floci.io` and `raw.githubusercontent.com` | When an agent using the skill looks something up |
 

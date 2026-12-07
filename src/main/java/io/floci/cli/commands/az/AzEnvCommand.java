@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -98,11 +99,21 @@ public class AzEnvCommand implements Callable<Integer> {
             printer.error(ShellExport.unsupported(shell));
             return 2;
         }
+        if (!"connection-string".equalsIgnoreCase(format) && !"sdk-vars".equalsIgnoreCase(format)) {
+            printer.error("Unknown format '" + format + "'.\nUse --format connection-string or sdk-vars.");
+            return 2;
+        }
+        List<String> requestedServices = resolveServices();
+        for (String svc : requestedServices) {
+            if (!ALL_SERVICES.contains(svc)) {
+                printer.error("Unknown service '" + svc + "'.\nUse --service with blob, queue, table, functions, app-config or key-vault.");
+                return 2;
+            }
+        }
         String effectiveEndpoint = global.resolvedEndpoint(docker, printer::warn);
         int port = extractPort(effectiveEndpoint);
 
-        boolean sdkVarsMode = "sdk-vars".equals(format) || serviceFilter != null;
-        List<String> requestedServices = resolveServices();
+        boolean sdkVarsMode = "sdk-vars".equalsIgnoreCase(format) || serviceFilter != null;
         Map<String, String> azCliVars = azCliVars(printer, effectiveEndpoint);
 
         if (printer.format() != OutputFormat.text) {
@@ -196,8 +207,9 @@ public class AzEnvCommand implements Callable<Integer> {
         if (serviceFilter != null && !serviceFilter.isBlank()) {
             List<String> result = new ArrayList<>();
             for (String s : serviceFilter.split(",")) {
-                String svc = s.trim().toLowerCase();
+                String svc = s.trim().toLowerCase(Locale.ROOT);
                 if (ALL_SERVICES.contains(svc)) result.add(svc);
+                else if (!svc.isEmpty()) result.add(s.trim());
             }
             return result;
         }
