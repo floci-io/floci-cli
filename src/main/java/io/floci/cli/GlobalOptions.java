@@ -12,6 +12,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 import java.net.URI;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -247,7 +248,7 @@ public class GlobalOptions {
         throw new IllegalStateException("The endpoint for container '" + container + "' is unknown.\n"
                 + (found.dockerFailed()
                         ? "Check that Docker is running and retry, or pass --endpoint <url> explicitly."
-                        : "Run '" + product.commandPrefix() + " start" + instanceSelector()
+                        : "Run '" + product.explicitCommandPrefix() + " start" + instanceSelector()
                                 + "', or pass --endpoint <url> explicitly."));
     }
 
@@ -278,7 +279,7 @@ public class GlobalOptions {
     }
 
     private String instanceNotRunning() {
-        return "Container '" + container + "' is not running.\nRun '" + product.commandPrefix()
+        return "Container '" + container + "' is not running.\nRun '" + product.explicitCommandPrefix()
                 + " start" + instanceSelector() + "' before using its environment.";
     }
 
@@ -306,6 +307,24 @@ public class GlobalOptions {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether {@code container} publishes {@code endpoint} on this machine, so its logs are that
+     * server's. An emulator from Compose or on another host at that endpoint is not.
+     */
+    public static boolean publishes(DockerClient docker, String container, int containerPort, String endpoint) {
+        // Host names ignore case; isLoopback's other callers keep their exact match.
+        if (!isLoopback(endpoint.toLowerCase(Locale.ROOT))) return false;
+        try {
+            int port = URI.create(endpoint).getPort();
+            return docker.inspectContainer(container)
+                    .flatMap(info -> publishedEndpoint(info.ports(), containerPort))
+                    .filter(published -> URI.create(published).getPort() == port)
+                    .isPresent();
+        } catch (DockerException | RuntimeException e) {
+            return false;
+        }
     }
 
     private static boolean isStdoutTty() {

@@ -32,7 +32,7 @@ public class PortAvailableCheck implements Check {
     public PortAvailableCheck(DockerClient docker, ProductProfile product) {
         this.docker = docker;
         this.defaultPort = product.defaultPort();
-        this.startCommand = product.commandPrefix() + " start";
+        this.startCommand = product.explicitCommandPrefix() + " start";
     }
 
     private final int defaultPort;

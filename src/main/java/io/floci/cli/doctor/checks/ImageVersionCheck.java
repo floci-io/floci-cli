@@ -36,7 +36,7 @@ public class ImageVersionCheck implements Check {
      * other emulators are versioned on their own lines (0.x), where it would flag every release.
      */
     public ImageVersionCheck(ProductProfile product, DockerClient docker) {
-        this(product.image(), docker, product.commandPrefix(), "aws".equals(product.name()));
+        this(product.image(), docker, product.explicitCommandPrefix(), "aws".equals(product.name()));
     }
 
     private ImageVersionCheck(String image, DockerClient docker, String commandPrefix, boolean hasMinimum) {

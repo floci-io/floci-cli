@@ -2,6 +2,7 @@ package io.floci.cli.commands;
 
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
+import io.floci.cli.docker.CachingDockerClient;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.http.EmulatorDownException;
 import io.floci.cli.http.FlociHttpClient;
@@ -34,7 +35,7 @@ public class ServicesCommand implements Callable<Integer> {
     }
 
     protected ServicesCommand(ProductProfile profile) {
-        this(profile, new DockerClient());
+        this(profile, new CachingDockerClient());
     }
 
     public ServicesCommand(ProductProfile profile, DockerClient docker) {
@@ -61,11 +62,15 @@ public class ServicesCommand implements Callable<Integer> {
             printer.error(e.getMessage());
             return 1;
         } catch (EmulatorDownException e) {
-            printer.error(e.getMessage() + "\nCheck '" + profile.commandPrefix() + " logs" + global.instanceSelector() + "' for the cause.");
+            // logs reads the container and ignores --endpoint.
+            String logs = global.instanceSelector().replace(" --endpoint " + GlobalOptions.shellWord(global.endpoint), "");
+            printer.error(e.getMessage() + "\n" + (GlobalOptions.publishes(docker, global.container, profile.defaultPort(), effectiveEndpoint)
+                    ? "Check '" + profile.explicitCommandPrefix() + " logs" + logs + "' for the cause."
+                    : "Check that emulator's logs for the cause."));
             return 1;
         } catch (Exception e) {
             printer.error("Could not reach " + profile.displayName() + " at " + effectiveEndpoint
-                    + ".\nIs " + profile.displayName() + " running? Try '" + profile.commandPrefix() + " start" + global.instanceSelector() + "'.");
+                    + ".\nIs " + profile.displayName() + " running? Try '" + profile.explicitCommandPrefix() + " start" + global.instanceSelector() + "'.");
             return 1;
         }
 

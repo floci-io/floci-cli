@@ -2,11 +2,15 @@ package io.floci.cli.unit;
 
 import com.sun.net.httpserver.HttpServer;
 import io.floci.cli.FlociCli;
+import io.floci.cli.ProductProfile;
+import io.floci.cli.commands.ServicesCommand;
 import io.floci.cli.config.ProfileStore;
+import io.floci.cli.docker.DockerClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
 
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
@@ -17,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -54,9 +59,29 @@ class ServicesErrorTest {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    /** Where the lookup finds a container that publishes the stub's port. */
+    private String published() {
+        return "http://localhost:" + server.getAddress().getPort();
+    }
+
     private Run run(String endpoint, String... args) {
         List<String> all = new ArrayList<>(List.of(args));
         all.addAll(List.of("--endpoint", endpoint));
+        return run(FlociCli.buildCommandLine(new ProfileStore(tempDir)), all.toArray(String[]::new));
+    }
+
+    /** {@code services} of {@code product} against a docker where {@code ports} is what its container publishes, or no container. */
+    private Run services(ProductProfile product, String ports, String... args) {
+        DockerClient docker = new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return ports == null ? Optional.empty() : Optional.of(new ContainerInfo("id", name, "image", "running", ports));
+            }
+        };
+        return run(new CommandLine(new ServicesCommand(product, docker)), args);
+    }
+
+    private Run run(CommandLine cli, String... args) {
         PrintStream out = System.out;
         PrintStream err = System.err;
         ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
@@ -64,7 +89,7 @@ class ServicesErrorTest {
         System.setOut(new PrintStream(outBuf));
         System.setErr(new PrintStream(errBuf));
         try {
-            int exit = FlociCli.buildCommandLine(new ProfileStore(tempDir)).execute(all.toArray(String[]::new));
+            int exit = cli.execute(args);
             return new Run(exit, outBuf.toString(), errBuf.toString().lines().toList());
         } finally {
             System.setOut(out);
@@ -94,12 +119,67 @@ class ServicesErrorTest {
         body = "{\"status\":\"DOWN\",\"cloud\":\"az\",\"version\":\"0.18.0\",\"services\":{\"blob\":\"running\"},"
                 + "\"problems\":{\"servicebus\":\"sidecar did not start\"}}";
 
-        Run r = run(endpoint(), "az", "services", "--container", "floci-az-2");
+        Run r = services(ProductProfile.AZ, server.getAddress().getPort() + "->4577/tcp", "--container", "floci-az-2");
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of(
+                "Error: Floci Azure at " + published() + " reports itself DOWN: servicebus: sidecar did not start.",
+                "Check 'floci az logs --container floci-az-2' for the cause."), r.err());
+    }
+
+    /** A typed endpoint that the container publishes is still its server, and logs ignores --endpoint. */
+    @Test
+    void aDownEmulatorAtATypedEndpointPointsAtTheLogsOfTheContainerThatPublishesIt() {
+        status = 503;
+        body = "{\"status\":\"DOWN\",\"cloud\":\"az\",\"problems\":{\"servicebus\":\"sidecar did not start\"}}";
+
+        Run r = services(ProductProfile.AZ, server.getAddress().getPort() + "->4577/tcp", "--endpoint", endpoint());
 
         assertEquals(1, r.exit());
         assertEquals(List.of(
                 "Error: Floci Azure at " + endpoint() + " reports itself DOWN: servicebus: sidecar did not start.",
-                "Check 'floci az logs --container floci-az-2 --endpoint " + endpoint() + "' for the cause."), r.err());
+                "Check 'floci az logs' for the cause."), r.err());
+    }
+
+    /** logs reads the container, not the endpoint: with Compose there is no container of that name. */
+    @Test
+    void aDownEmulatorThatNoContainerServesPointsAtItsOwnLogs() {
+        status = 503;
+        body = "{\"status\":\"DOWN\",\"cloud\":\"az\",\"problems\":{\"servicebus\":\"sidecar did not start\"}}";
+
+        Run r = services(ProductProfile.AZ, null, "--endpoint", endpoint());
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of(
+                "Error: Floci Azure at " + endpoint() + " reports itself DOWN: servicebus: sidecar did not start.",
+                "Check that emulator's logs for the cause."), r.err());
+    }
+
+    /** A bare 'floci' runs the configured default product, which need not be AWS. */
+    @Test
+    void aDownAwsEmulatorNamesTheAwsTree() {
+        status = 503;
+        body = "{\"status\":\"DOWN\",\"cloud\":\"aws\",\"problems\":[\"s3: disk full\"]}";
+
+        Run r = services(ProductProfile.AWS, server.getAddress().getPort() + "->4566/tcp");
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of(
+                "Error: Floci AWS at " + published() + " reports itself DOWN: s3: disk full.",
+                "Check 'floci aws logs' for the cause."), r.err());
+    }
+
+    /** A 503 that says UP is no DOWN report: it fails like any other 503. */
+    @Test
+    void a503ThatSaysUpIsNotReportedAsDown() {
+        status = 503;
+        body = "{\"status\":\"UP\",\"cloud\":\"aws\",\"services\":{\"s3\":\"running\"}}";
+
+        Run r = run(endpoint(), "services");
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
+                "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
     }
 
     @Test
@@ -113,7 +193,7 @@ class ServicesErrorTest {
 
         assertEquals(1, r.exit());
         assertEquals(List.of("Error: Could not reach Floci AWS at " + closed + ".",
-                "Is Floci AWS running? Try 'floci start --endpoint " + closed + "'."), r.err());
+                "Is Floci AWS running? Try 'floci aws start --endpoint " + closed + "'."), r.err());
     }
 
     /** A 503 without the contract's status (a proxy with nothing behind it) is not an emulator reporting DOWN. */
@@ -126,7 +206,7 @@ class ServicesErrorTest {
 
         assertEquals(1, r.exit());
         assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
-                "Is Floci AWS running? Try 'floci start --endpoint " + endpoint() + "'."), r.err());
+                "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
     }
 
     @Test

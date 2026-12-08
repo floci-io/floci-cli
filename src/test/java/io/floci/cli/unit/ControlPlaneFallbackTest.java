@@ -7,6 +7,7 @@ import io.floci.cli.docker.DockerClient;
 import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.doctor.CheckStatus;
 import io.floci.cli.doctor.checks.EndpointReachableCheck;
+import io.floci.cli.http.EmulatorDownException;
 import io.floci.cli.http.FlociException;
 import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.WrongEmulatorException;
@@ -99,6 +100,21 @@ class ControlPlaneFallbackTest {
         return new FlociHttpClient(endpoint(), product);
     }
 
+    /** A docker whose container publishes this stub server's port as the product's own. */
+    private DockerClient publishing(ProductProfile product) {
+        String ports = server.getAddress().getPort() + "->" + product.defaultPort() + "/tcp";
+        return containerWith(ports);
+    }
+
+    private static DockerClient containerWith(String ports) {
+        return new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return ports == null ? Optional.empty() : Optional.of(new ContainerInfo("id", name, "image", "running", ports));
+            }
+        };
+    }
+
     private static void routeLegacy(ControlPlaneFallbackTest t, String prefix) {
         t.route("GET " + prefix + "/health", 200, "{\"version\":\"0.11.0\",\"services\":[\"storage\"]}");
         t.route("POST " + prefix + "/state/reset", 200, "{\"status\":\"OK\"}");
@@ -164,6 +180,20 @@ class ControlPlaneFallbackTest {
         assertDoesNotThrow(client::resetState);
 
         assertEquals(List.of("GET /_floci/health", "POST /_floci/state/reset"), requests);
+        assertFalse(client.usedLegacyFallback());
+    }
+
+    /** A 503 that says UP contradicts itself: it fails as a plain 503, and still decides the contract. */
+    @Test
+    void a503ThatSaysUpIsNotReportedAsDown() {
+        route("GET /_floci/health", 503, "{\"status\":\"UP\",\"version\":\"0.7.0\",\"services\":{}}");
+        FlociHttpClient client = client(ProductProfile.OCI);
+
+        FlociException e = assertThrows(FlociException.class, client::health);
+
+        assertFalse(e instanceof EmulatorDownException, e.getMessage());
+        assertEquals("Server returned HTTP 503 for /_floci/health", e.getMessage());
+        assertEquals(List.of("GET /_floci/health"), requests);
         assertFalse(client.usedLegacyFallback());
     }
 
@@ -355,7 +385,7 @@ class ControlPlaneFallbackTest {
         route("GET /_floci/health", 404, GCS_404);
         routeLegacy(this, "/_floci-gcp");
 
-        CheckResult r = new EndpointReachableCheck(ProductProfile.GCP).run(endpoint(), "floci-gcp");
+        CheckResult r = new EndpointReachableCheck(ProductProfile.GCP, containerWith(null)).run(endpoint(), "floci-gcp");
 
         assertEquals(CheckStatus.warn, r.status(), r.message());
         assertTrue(r.message().contains("older than floci-gcp 0.14.0"), r.message());
@@ -368,7 +398,7 @@ class ControlPlaneFallbackTest {
     void doctorDoesNotWarnOnAContractImage() {
         route("GET /_floci/health", 200, HEALTH_UP);
 
-        CheckResult r = new EndpointReachableCheck(ProductProfile.OCI).run(endpoint(), "floci-oci");
+        CheckResult r = new EndpointReachableCheck(ProductProfile.OCI, containerWith(null)).run(endpoint(), "floci-oci");
 
         assertEquals(CheckStatus.ok, r.status(), r.message());
         assertEquals(List.of("GET /_floci/health"), requests);
@@ -380,7 +410,7 @@ class ControlPlaneFallbackTest {
         route("GET /_floci/health", state.equals("UP") ? 200 : 503,
                 "{\"status\":\"" + state + "\",\"cloud\":\"gcp\",\"services\":{}}");
 
-        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ).run(endpoint(), "floci-az");
+        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ, containerWith(null)).run(endpoint(), "floci-az");
 
         assertEquals(CheckStatus.fail, r.status());
         assertTrue(r.message().contains("answered as floci-gcp, expected floci-az (az)"), r.message());
@@ -393,11 +423,53 @@ class ControlPlaneFallbackTest {
         route("GET /_floci/health", 503,
                 "{\"status\":\"DOWN\",\"cloud\":\"az\",\"problems\":{\"servicebus\":\"sidecar did not start\"}}");
 
-        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ).run(endpoint(), "floci-az-2", " --container floci-az-2");
+        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ, publishing(ProductProfile.AZ))
+                .run(endpoint(), "floci-az-2", " --container floci-az-2 --endpoint " + endpoint());
 
         assertEquals(CheckStatus.fail, r.status());
         assertEquals("Floci Azure at " + endpoint() + " reports itself DOWN: servicebus: sidecar did not start.", r.message());
-        assertEquals("Check 'floci az logs --container floci-az-2' for the cause.", r.fix());
+        assertEquals("Check 'floci az logs --container floci-az-2' for the cause.", r.fix(), "logs ignores --endpoint");
+    }
+
+    /** logs reads the container, not the endpoint: Compose names its own, and another port is another server. */
+    @Test
+    void doctorPointsAtLogsOnlyWhenTheContainerIsTheServer() {
+        route("GET /_floci/health", 503, "{\"status\":\"DOWN\",\"cloud\":\"az\",\"problems\":[\"blob: disk full\"]}");
+
+        for (String ports : new String[]{null, "4577->4577/tcp"}) {
+            CheckResult r = new EndpointReachableCheck(ProductProfile.AZ, containerWith(ports)).run(endpoint(), "floci-az", "");
+
+            assertEquals(CheckStatus.fail, r.status());
+            assertEquals("Floci Azure at " + endpoint() + " reports itself DOWN: blob: disk full.", r.message());
+            assertEquals("Check that emulator's logs for the cause.", r.fix());
+        }
+    }
+
+    /** A bare 'floci' follows the configured default product, so the AWS hints name their tree. */
+    @Test
+    void doctorHintsNameTheAwsTree() throws Exception {
+        route("GET /_floci/health", 503, "{\"status\":\"DOWN\",\"cloud\":\"aws\",\"problems\":[\"s3: disk full\"]}");
+        String closed;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            closed = "http://127.0.0.1:" + socket.getLocalPort();
+        }
+        EndpointReachableCheck check = new EndpointReachableCheck(ProductProfile.AWS, publishing(ProductProfile.AWS));
+
+        assertEquals("Check 'floci aws logs' for the cause.", check.run(endpoint(), "floci", "").fix());
+        assertEquals("Is Floci running? Try 'floci aws start'.", check.run(closed, "floci", "").fix());
+    }
+
+    /** A 503 that says UP is no DOWN report: it fails like any other 503. */
+    @Test
+    void doctorTreatsA503ThatSaysUpAsAPlain503() {
+        route("GET /_floci/health", 503, "{\"status\":\"UP\",\"cloud\":\"az\",\"services\":{}}");
+
+        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ, publishing(ProductProfile.AZ))
+                .run(endpoint(), "floci-az-2", " --container floci-az-2");
+
+        assertEquals(CheckStatus.fail, r.status());
+        assertEquals("GET /_floci/health at " + endpoint() + " did not return 200", r.message());
+        assertEquals("Is Floci running? Try 'floci az start --container floci-az-2'.", r.fix());
     }
 
     /** A 503 without the contract's status, or nothing listening, is no emulator reporting DOWN. */
@@ -410,7 +482,7 @@ class ControlPlaneFallbackTest {
         }
 
         for (String endpoint : List.of(endpoint(), closed)) {
-            CheckResult r = new EndpointReachableCheck(ProductProfile.AZ).run(endpoint, "floci-az-2", " --container floci-az-2");
+            CheckResult r = new EndpointReachableCheck(ProductProfile.AZ, containerWith(null)).run(endpoint, "floci-az-2", " --container floci-az-2");
 
             assertEquals(CheckStatus.fail, r.status());
             assertEquals("GET /_floci/health at " + endpoint + " did not return 200", r.message());

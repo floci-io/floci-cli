@@ -22,8 +22,8 @@ public class ContainerRunningCheck implements Check {
     /** Hints name {@code product}'s tree ({@code floci gcp start}, ...). */
     public ContainerRunningCheck(DockerClient docker, ProductProfile product) {
         this.docker = docker;
-        this.start = product.commandPrefix() + " start";
-        this.stop = product.commandPrefix() + " stop";
+        this.start = product.explicitCommandPrefix() + " start";
+        this.stop = product.explicitCommandPrefix() + " stop";
     }
 
     private final String start;

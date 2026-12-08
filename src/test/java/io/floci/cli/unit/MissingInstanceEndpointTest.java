@@ -171,6 +171,20 @@ class MissingInstanceEndpointTest {
         assertEquals(List.of(), warnings);
     }
 
+    /** A bare 'floci' runs the configured default product, so the lookup's hints name the tree. */
+    @ParameterizedTest
+    @MethodSource("products")
+    void theLookupsHintsNameTheTree(ProductProfile product) {
+        GlobalOptions global = new GlobalOptions(product, key -> null);
+        List<String> warnings = new ArrayList<>();
+        global.resolvedEndpoint(missing, warnings::add);
+        assertTrue(warnings.getFirst().contains("Run '" + product.explicitCommandPrefix() + " start' before"), warnings.toString());
+
+        global.container = "missing-other";
+        var error = assertThrows(IllegalStateException.class, () -> global.resolvedEndpoint(missing));
+        assertTrue(error.getMessage().contains("Run '" + product.explicitCommandPrefix() + " start --container missing-other'"), error.getMessage());
+    }
+
     @Test
     void anUnreachableDaemonSaysSoInsteadOfSuggestingStart() {
         DockerClient down = new DockerClient() {
@@ -202,12 +216,12 @@ class MissingInstanceEndpointTest {
     @ParameterizedTest
     @MethodSource("products")
     void doctorStillRunsAndDoesNotVouchForTheDefaultInstance(ProductProfile product) {
-        Check reachable = new EndpointReachableCheck(product);
+        Check reachable = new EndpointReachableCheck(product, missing);
         String[] out = captured(new DoctorCommand(product, missing, List.of(reachable)), 0,
                 "--container", "missing-other", "--json");
         assertTrue(out[0].contains("\"status\" : \"warn\""), out[0]);
         assertTrue(out[0].contains("is unknown"), out[0]);
-        assertTrue(out[0].contains(product.commandPrefix() + " start --container missing-other"), out[0]);
+        assertTrue(out[0].contains(product.explicitCommandPrefix() + " start --container missing-other"), out[0]);
     }
 
     @Test

@@ -71,7 +71,7 @@ public class DoctorCommand implements Callable<Integer> {
                 new ImagePresentCheck(profile, docker),
                 new ImageVersionCheck(profile, docker),
                 new ContainerRunningCheck(docker, profile),
-                new EndpointReachableCheck(profile)
+                new EndpointReachableCheck(profile, docker)
         );
     }
 
@@ -127,7 +127,7 @@ public class DoctorCommand implements Callable<Integer> {
         Printer printer = global.printer();
         List<Check> selected = selected();
         if (selected.isEmpty()) {
-            printer.error("Unknown check '" + checkName + "'.\nRun '" + profile.commandPrefix()
+            printer.error("Unknown check '" + checkName + "'.\nRun '" + profile.explicitCommandPrefix()
                     + " doctor" + global.instanceSelector() + "' to see every check, or pass one of: " + String.join(", ", knownNames()) + ".");
             return ExitCode.USAGE;
         }
@@ -210,7 +210,7 @@ public class DoctorCommand implements Callable<Integer> {
     private CheckResult unknownEndpoint() {
         return CheckResult.warn(ENDPOINT_REACHABLE,
                 "Endpoint for container '" + global.container + "' is unknown, so it was not probed",
-                profile.commandPrefix() + " start" + global.instanceSelector());
+                profile.explicitCommandPrefix() + " start" + global.instanceSelector());
     }
 
     // One failing check must not abort the run: report it and keep going.
