@@ -317,7 +317,8 @@ public class GlobalOptions {
         // Host names ignore case; isLoopback's other callers keep their exact match.
         if (!isLoopback(endpoint.toLowerCase(Locale.ROOT))) return false;
         try {
-            int port = URI.create(endpoint).getPort();
+            URI uri = URI.create(endpoint);
+            int port = uri.getPort() != -1 ? uri.getPort() : "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
             return docker.inspectContainer(container)
                     .flatMap(info -> publishedEndpoint(info.ports(), containerPort))
                     .filter(published -> URI.create(published).getPort() == port)

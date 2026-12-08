@@ -117,6 +117,23 @@ class GlobalOptionsTest {
         assertFalse(GlobalOptions.publishes(down, "floci-az", 4577, "http://localhost:4577"));
     }
 
+    /** A URL without a port means its scheme's default, as for the AWS CLI's endpoint. */
+    @Test
+    void anEndpointWithoutAPortMeansItsSchemesDefault() {
+        assertTrue(GlobalOptions.publishes(publishing("80->4577/tcp"), "floci-az", 4577, "http://localhost"));
+        assertTrue(GlobalOptions.publishes(publishing("443->4577/tcp"), "floci-az", 4577, "https://localhost"));
+        assertFalse(GlobalOptions.publishes(publishing("443->4577/tcp"), "floci-az", 4577, "http://localhost"));
+    }
+
+    private static DockerClient publishing(String ports) {
+        return new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return Optional.of(new ContainerInfo("id", name, "floci/floci-az:latest", "running", ports));
+            }
+        };
+    }
+
     @Test
     void instanceSelectorNamesTheProfileOrANonDefaultContainer() {
         GlobalOptions az = new GlobalOptions(ProductProfile.AZ, env(Map.of()));
