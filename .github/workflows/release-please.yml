@@ -55,6 +55,7 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+
   # Step 2: Build the native binaries and the jar from the tag, smoke-test them and attach them
   # to the GitHub Release.
   publish:
@@ -130,3 +131,43 @@ jobs:
 
       - name: Submit Dependency Snapshot
         uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1
+
+  # Step 5: Point the release tag at an annotated tag object for the same commit.
+  # release-please creates the tag through the Releases API, which makes a lightweight tag, and it
+  # has no option for an annotated one (force-tag-creation is lightweight too). Dependabot moves a
+  # dependency pinned to a commit SHA only to annotated, non-prerelease release tags (its APM
+  # ecosystem, used to install the floci skill), so a lightweight tag is never offered as an update
+  # (#101).
+  # Nothing waits on this job, so a failure here never holds back the binaries, the Homebrew bump
+  # or the scan; rerun the failed job to retry. It annotates the commit the tag already points at
+  # and updates the ref in place, never deleting it: the GitHub Release and its assets stay
+  # attached, and a checkout of the tag by the jobs above gets the same commit either way. A tag
+  # recovery (the tag input) annotates the tag too.
+  annotate-tag:
+    needs: release-please
+    if: >-
+      !cancelled() && (inputs.tag != '' ||
+      (needs.release-please.result == 'success' && needs.release-please.outputs.release-created == 'true'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Make the release tag annotated
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || needs.release-please.outputs.tag-name }}
+        run: |
+          if ! ref=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '"\(.object.type) \(.object.sha)"'); then
+            echo "::error::Could not read refs/tags/$TAG"; exit 1
+          fi
+          read -r type sha <<< "$ref"
+          case "$type" in
+            tag)    echo "$TAG is already annotated"; exit 0 ;;
+            commit) ;;
+            *)      echo "::error::refs/tags/$TAG points at a $type, not a commit"; exit 1 ;;
+          esac
+          obj=$(gh api "repos/$REPO/git/tags" -f tag="$TAG" -f message="floci $TAG" \
+                -f object="$sha" -f type=commit --jq .sha)
+          gh api -X PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$obj" -F force=true --silent
+          echo "$TAG now points at annotated tag $obj ($sha)"
