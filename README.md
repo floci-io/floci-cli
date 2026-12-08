@@ -779,7 +779,8 @@ floci oci doctor                  # OCI-specific checks
 `endpoint.reachable` warns when the running image is older than the first release with the
 `/_floci` control plane (floci 2.6.0, floci-gcp 0.14.0, floci-az 0.18.0, floci-oci 0.7.0) and the
 CLI had to fall back to its older paths: the commands still work, but upgrade the image. It fails
-when the port answers as another Floci emulator than the tree expects.
+when the port answers as another Floci emulator than the tree expects, and when the emulator
+reports itself `DOWN`: it then shows the problems the emulator reported and points at its logs.
 
 ### `floci version` / `floci gcp version` / `floci az version` / `floci oci version`
 
