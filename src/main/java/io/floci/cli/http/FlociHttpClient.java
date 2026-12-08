@@ -229,7 +229,8 @@ public class FlociHttpClient {
         }
         // Another emulator answering is decided before its own health: it never becomes this one.
         checkCloud(resp.body());
-        if (resp.statusCode() == 503 && hasContractStatus(resp.body())) {
+        // Only a DOWN is reported as one: a 503 that says UP fails below as the plain 503 it is.
+        if (resp.statusCode() == 503 && "DOWN".equals(lenientJson(resp.body()).path("status").asText())) {
             throw down(resp.body(), path);
         }
         checkStatus(resp, path);
@@ -240,7 +241,7 @@ public class FlociHttpClient {
                 serviceNames(node.path("services")));
     }
 
-    /** A 503 with the contract's {@code status}: the emulator answered and reports itself unhealthy. */
+    /** A 503 with the contract's {@code "status": "DOWN"}: the emulator answered and reports itself unhealthy. */
     private EmulatorDownException down(String body, String path) {
         List<String> problems = new ArrayList<>();
         JsonNode list = lenientJson(body).path("problems");

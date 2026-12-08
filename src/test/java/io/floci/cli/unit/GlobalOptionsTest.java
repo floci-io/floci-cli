@@ -4,12 +4,15 @@ import io.floci.cli.FlociCli;
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
 import io.floci.cli.config.ProfileStore;
+import io.floci.cli.docker.DockerClient;
+import io.floci.cli.docker.DockerException;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine.ParseResult;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -80,6 +83,55 @@ class GlobalOptionsTest {
                 gcp.endpointFromPorts("9999->4588/tcp", "http://localhost:4588"));
         assertEquals("http://localhost:4588",
                 gcp.endpointFromPorts("9999->1111/tcp", "http://localhost:4588"));
+    }
+
+    /** Only the container that publishes the endpoint on this machine is the server there. */
+    @Test
+    void aContainerPublishesOnlyItsOwnPortOnThisMachine() {
+        DockerClient running = new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return Optional.of(new ContainerInfo("id", name, "floci/floci-az:latest", "running", "14577->4577/tcp"));
+            }
+        };
+        assertTrue(GlobalOptions.publishes(running, "floci-az-2", 4577, "http://127.0.0.1:14577"));
+        assertTrue(GlobalOptions.publishes(running, "floci-az-2", 4577, "http://localhost:14577/"));
+        assertTrue(GlobalOptions.publishes(running, "floci-az-2", 4577, "http://LOCALHOST:14577"));
+        assertFalse(GlobalOptions.publishes(running, "floci-az-2", 4577, "http://localhost:4577"));
+        assertFalse(GlobalOptions.publishes(running, "floci-az-2", 4577, "http://shared-host:14577"));
+
+        DockerClient none = new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return Optional.empty();
+            }
+        };
+        assertFalse(GlobalOptions.publishes(none, "floci-az", 4577, "http://localhost:4577"));
+
+        DockerClient down = new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) throws DockerException {
+                throw new DockerException("Cannot connect to the Docker daemon");
+            }
+        };
+        assertFalse(GlobalOptions.publishes(down, "floci-az", 4577, "http://localhost:4577"));
+    }
+
+    /** A URL without a port means its scheme's default, as for the AWS CLI's endpoint. */
+    @Test
+    void anEndpointWithoutAPortMeansItsSchemesDefault() {
+        assertTrue(GlobalOptions.publishes(publishing("80->4577/tcp"), "floci-az", 4577, "http://localhost"));
+        assertTrue(GlobalOptions.publishes(publishing("443->4577/tcp"), "floci-az", 4577, "https://localhost"));
+        assertFalse(GlobalOptions.publishes(publishing("443->4577/tcp"), "floci-az", 4577, "http://localhost"));
+    }
+
+    private static DockerClient publishing(String ports) {
+        return new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return Optional.of(new ContainerInfo("id", name, "floci/floci-az:latest", "running", ports));
+            }
+        };
     }
 
     @Test

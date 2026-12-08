@@ -7,6 +7,8 @@ import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.doctor.checks.AwsCliEndpointCheck;
 import io.floci.cli.doctor.checks.ContainerRunningCheck;
 import io.floci.cli.doctor.checks.EndpointReachableCheck;
+import io.floci.cli.doctor.checks.ImagePresentCheck;
+import io.floci.cli.doctor.checks.ImageVersionCheck;
 import io.floci.cli.doctor.checks.PortAvailableCheck;
 import io.floci.cli.http.FlociException;
 import io.floci.cli.http.FlociHttpClient;
@@ -39,6 +41,33 @@ class DoctorHintsTest {
         assertEquals("floci gcp start", r.fix());
     }
 
+    /** A bare 'floci' runs the configured default product, so the AWS hints name their tree too. */
+    @Test
+    void awsCheckHintsNameTheAwsTree() throws Exception {
+        DockerClient exitedNoImage = new DockerClient() {
+            @Override
+            public Optional<ContainerInfo> inspectContainer(String name) {
+                return Optional.of(new ContainerInfo("id", name, "image", "exited", ""));
+            }
+
+            @Override
+            public boolean isImagePresent(String image) {
+                return false;
+            }
+        };
+        String endpoint = "http://localhost:4566";
+
+        assertEquals("floci aws start  (or 'floci aws stop && floci aws start' to restart)",
+                new ContainerRunningCheck(exitedNoImage, ProductProfile.AWS).run(endpoint, "floci").fix());
+        assertEquals("floci aws start --pull always", new ImagePresentCheck(ProductProfile.AWS, exitedNoImage).run(endpoint, "floci").fix());
+        assertEquals("floci aws start --pull always", new ImageVersionCheck(ProductProfile.AWS, exitedNoImage).run(endpoint, "floci").fix());
+        try (ServerSocket taken = new ServerSocket(0)) {
+            String fix = new PortAvailableCheck(NO_CONTAINER, ProductProfile.AWS)
+                    .run("http://localhost:" + taken.getLocalPort(), "floci").fix();
+            assertTrue(fix.endsWith("'floci aws start --port <other>'."), fix);
+        }
+    }
+
     @Test
     void endpointHintNamesTheProductTree() throws Exception {
         // A server of our own that answers 500: the check fails without depending on what the
@@ -50,7 +79,7 @@ class DoctorHintsTest {
         });
         server.start();
         try {
-            CheckResult r = new EndpointReachableCheck(ProductProfile.OCI)
+            CheckResult r = new EndpointReachableCheck(ProductProfile.OCI, NO_CONTAINER)
                     .run("http://127.0.0.1:" + server.getAddress().getPort(), "floci-oci");
 
             assertTrue(r.fix().contains("floci oci start"), r.fix());

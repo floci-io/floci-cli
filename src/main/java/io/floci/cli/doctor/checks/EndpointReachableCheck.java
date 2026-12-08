@@ -1,6 +1,8 @@
 package io.floci.cli.doctor.checks;
 
+import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
+import io.floci.cli.docker.DockerClient;
 import io.floci.cli.doctor.Check;
 import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.http.EmulatorDownException;
@@ -8,6 +10,7 @@ import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.WrongEmulatorException;
 
 import java.time.Duration;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 public class EndpointReachableCheck implements Check {
@@ -21,6 +24,8 @@ public class EndpointReachableCheck implements Check {
     private final String commandPrefix;
     private final ProductProfile product;   // null: a bare prefix, no fallback and no upgrade warning
     private final Function<String, FlociHttpClient> clients;
+    // (container, endpoint): whether that container is the server, so a DOWN can point at its logs
+    private final BiPredicate<String, String> serves;
 
     public EndpointReachableCheck() {
         this(FlociHttpClient.DEFAULT_CONTROL_PREFIX);
@@ -31,17 +36,20 @@ public class EndpointReachableCheck implements Check {
         this.commandPrefix = "floci";
         this.product = null;
         this.clients = endpoint -> new FlociHttpClient(endpoint, controlPrefix);
+        this.serves = (container, endpoint) -> false;
     }
 
     /**
      * {@code product}'s health endpoint, with a hint that names its tree. An image older than the
      * product's {@code /_floci} contract release still passes, as a warning to upgrade.
+     * {@code docker} says whether the selected container is the server that answered.
      */
-    public EndpointReachableCheck(ProductProfile product) {
+    public EndpointReachableCheck(ProductProfile product, DockerClient docker) {
         this.controlPrefix = product.controlPrefix();
-        this.commandPrefix = product.commandPrefix();
+        this.commandPrefix = product.explicitCommandPrefix();
         this.product = product;
         this.clients = endpoint -> new FlociHttpClient(endpoint, product);
+        this.serves = (container, endpoint) -> GlobalOptions.publishes(docker, container, product.defaultPort(), endpoint);
     }
 
     @Override
@@ -61,8 +69,11 @@ public class EndpointReachableCheck implements Check {
             String[] lines = e.getMessage().split("\n", 2);
             return CheckResult.fail("endpoint.reachable", lines[0], lines.length > 1 ? lines[1] : null);
         } catch (EmulatorDownException e) {
-            return CheckResult.fail("endpoint.reachable", e.getMessage(),
-                    "Check '" + commandPrefix + " logs" + selector + "' for the cause.");
+            // logs reads the container and ignores --endpoint.
+            String logs = selector.replace(" --endpoint " + GlobalOptions.shellWord(endpoint), "");
+            return CheckResult.fail("endpoint.reachable", e.getMessage(), serves.test(container, endpoint)
+                    ? "Check '" + commandPrefix + " logs" + logs + "' for the cause."
+                    : "Check that emulator's logs for the cause.");
         } catch (Exception e) {
             // The health body could not be read as JSON, or the request failed. Only then ask the
             // cheaper status-only question, so a reachable server with an odd body still passes.

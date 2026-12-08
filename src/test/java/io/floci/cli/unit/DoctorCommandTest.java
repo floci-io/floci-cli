@@ -89,6 +89,7 @@ class DoctorCommandTest {
 
         assertEquals(2, r.exit());
         assertTrue(r.err().contains("Unknown check 'nope'"), r.err());
+        assertTrue(r.err().contains("Run 'floci aws doctor' to see every check"), r.err());
         assertTrue(r.err().contains("a.check, b.check"), r.err());
     }
 

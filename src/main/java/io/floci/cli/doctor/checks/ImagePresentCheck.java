@@ -31,7 +31,7 @@ public class ImagePresentCheck implements Check {
 
     /** {@code product}'s image, with hints that name its tree. */
     public ImagePresentCheck(ProductProfile product, DockerClient docker) {
-        this(product.image(), docker, product.commandPrefix());
+        this(product.image(), docker, product.explicitCommandPrefix());
     }
 
     private ImagePresentCheck(String image, DockerClient docker, String commandPrefix) {
