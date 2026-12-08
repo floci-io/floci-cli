@@ -616,6 +616,9 @@ Variables exported (per enabled service):
 | `DATASTORE_EMULATOR_HOST` | Datastore |
 | `SECRET_MANAGER_EMULATOR_HOST` | Secret Manager |
 | `IAM_EMULATOR_HOST` | IAM |
+| `FIREBASE_AUTH_EMULATOR_HOST` | Firebase Auth (firebaseauth) |
+
+`IAM_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST` are printed only when `--service` names them.
 
 SDK support for these variables varies by service and language. Python Secret Manager ignores
 `SECRET_MANAGER_EMULATOR_HOST`; set an explicit emulator endpoint and anonymous credentials.

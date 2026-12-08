@@ -14,7 +14,7 @@ Print GCP environment variables to connect to Floci GCP
       --profile=<name>     Config profile from ~/.floci/profiles/
   -q, --quiet              Suppress non-error output
       --service=<csv>      Comma-separated services: gcs,pubsub,firestore,datastore,secretmanager,
-                             iam
+                             iam,firebaseauth
       --shell=<shell>      Shell format: bash, zsh, sh, fish, powershell (default: bash)
   -v, --verbose            Debug logging to stderr
   -V, --version            Print version information and exit.
