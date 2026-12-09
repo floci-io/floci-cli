@@ -6,6 +6,7 @@ import io.floci.cli.docker.DockerClient;
 import io.floci.cli.doctor.Check;
 import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.http.EmulatorDownException;
+import io.floci.cli.http.EmulatorUnavailableException;
 import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.WrongEmulatorException;
 
@@ -24,7 +25,7 @@ public class EndpointReachableCheck implements Check {
     private final String commandPrefix;
     private final ProductProfile product;   // null: a bare prefix, no fallback and no upgrade warning
     private final Function<String, FlociHttpClient> clients;
-    // (container, endpoint): whether that container is the server, so a DOWN can point at its logs
+    // (container, endpoint): whether that container is the server, so a DOWN or a 503 that says UP can point at its logs
     private final BiPredicate<String, String> serves;
 
     public EndpointReachableCheck() {
@@ -62,6 +63,7 @@ public class EndpointReachableCheck implements Check {
 
         FlociHttpClient client = clients.apply(endpoint);
         String reachable;
+        Exception failure = null;
         try {
             var health = client.health(Duration.ofSeconds(3));
             reachable = endpoint + " is reachable (server v" + health.version() + ")";
@@ -69,20 +71,19 @@ public class EndpointReachableCheck implements Check {
             String[] lines = e.getMessage().split("\n", 2);
             return CheckResult.fail("endpoint.reachable", lines[0], lines.length > 1 ? lines[1] : null);
         } catch (EmulatorDownException e) {
-            // logs reads the container and ignores --endpoint.
-            String logs = selector.replace(" --endpoint " + GlobalOptions.shellWord(endpoint), "");
-            return CheckResult.fail("endpoint.reachable", e.getMessage(), serves.test(container, endpoint)
-                    ? "Check '" + commandPrefix + " logs" + logs + "' for the cause."
-                    : "Check that emulator's logs for the cause.");
+            return CheckResult.fail("endpoint.reachable", e.getMessage(), logsHint(endpoint, container, selector));
         } catch (Exception e) {
             // The health body could not be read as JSON, or the request failed. Only then ask the
             // cheaper status-only question, so a reachable server with an odd body still passes.
             reachable = client.isReachable() ? endpoint + " is reachable" : null;
+            failure = e;
         }
         if (reachable == null) {
             return CheckResult.fail("endpoint.reachable",
                     "GET " + controlPrefix + "/health at " + endpoint + " did not return 200",
-                    "Is Floci running? Try '" + commandPrefix + " start" + selector + "'.");
+                    failure instanceof EmulatorUnavailableException
+                            ? logsHint(endpoint, container, selector)
+                            : "Is Floci running? Try '" + commandPrefix + " start" + selector + "'.");
         }
         if (product != null && client.usedLegacyFallback()) {
             // Works today through the legacy paths, which newer emulator releases remove.
@@ -93,5 +94,14 @@ public class EndpointReachableCheck implements Check {
                             + commandPrefix + " restart" + selector + "'.");
         }
         return CheckResult.ok("endpoint.reachable", reachable);
+    }
+
+    /** The next step when the emulator answered but cannot serve: its logs. */
+    private String logsHint(String endpoint, String container, String selector) {
+        // logs reads the container and ignores --endpoint.
+        String logs = selector.replace(" --endpoint " + GlobalOptions.shellWord(endpoint), "");
+        return serves.test(container, endpoint)
+                ? "Check '" + commandPrefix + " logs" + logs + "' for the cause."
+                : "Check that emulator's logs for the cause.";
     }
 }

@@ -229,9 +229,11 @@ public class FlociHttpClient {
         }
         // Another emulator answering is decided before its own health: it never becomes this one.
         checkCloud(resp.body());
-        // Only a DOWN is reported as one: a 503 that says UP fails below as the plain 503 it is.
-        if (resp.statusCode() == 503 && "DOWN".equals(lenientJson(resp.body()).path("status").asText())) {
-            throw down(resp.body(), path);
+        // Only a DOWN is reported as one; a 503 that says UP keeps a plain 503's message and status.
+        if (resp.statusCode() == 503) {
+            String status = lenientJson(resp.body()).path("status").asText();
+            if ("DOWN".equals(status)) throw down(resp.body(), path);
+            if ("UP".equals(status)) throw new EmulatorUnavailableException("Server returned HTTP 503 for " + path);
         }
         checkStatus(resp, path);
         JsonNode node = readJson(resp.body(), path);

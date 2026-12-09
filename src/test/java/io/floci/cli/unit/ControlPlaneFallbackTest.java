@@ -1,13 +1,15 @@
 package io.floci.cli.unit;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.floci.cli.ProductProfile;
+import io.floci.cli.commands.DoctorCommand;
 import io.floci.cli.commands.WaitCommand;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.doctor.CheckStatus;
 import io.floci.cli.doctor.checks.EndpointReachableCheck;
-import io.floci.cli.http.EmulatorDownException;
+import io.floci.cli.http.EmulatorUnavailableException;
 import io.floci.cli.http.FlociException;
 import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.WrongEmulatorException;
@@ -183,15 +185,15 @@ class ControlPlaneFallbackTest {
         assertFalse(client.usedLegacyFallback());
     }
 
-    /** A 503 that says UP contradicts itself: it fails as a plain 503, and still decides the contract. */
+    /** A 503 that says UP contradicts itself: it keeps a plain 503's message and status, and still decides the contract. */
     @Test
     void a503ThatSaysUpIsNotReportedAsDown() {
         route("GET /_floci/health", 503, "{\"status\":\"UP\",\"version\":\"0.7.0\",\"services\":{}}");
         FlociHttpClient client = client(ProductProfile.OCI);
 
-        FlociException e = assertThrows(FlociException.class, client::health);
+        FlociException e = assertThrows(EmulatorUnavailableException.class, client::health);
 
-        assertFalse(e instanceof EmulatorDownException, e.getMessage());
+        assertEquals(503, e.status());
         assertEquals("Server returned HTTP 503 for /_floci/health", e.getMessage());
         assertEquals(List.of("GET /_floci/health"), requests);
         assertFalse(client.usedLegacyFallback());
@@ -457,19 +459,49 @@ class ControlPlaneFallbackTest {
 
         assertEquals("Check 'floci aws logs' for the cause.", check.run(endpoint(), "floci", "").fix());
         assertEquals("Is Floci running? Try 'floci aws start'.", check.run(closed, "floci", "").fix());
+        route("GET /_floci/health", 503, "{\"status\":\"UP\",\"cloud\":\"aws\",\"services\":{}}");
+        assertEquals("Check 'floci aws logs' for the cause.", check.run(endpoint(), "floci", "").fix());
     }
 
-    /** A 503 that says UP is no DOWN report: it fails like any other 503. */
+    /** A 503 that says UP is no DOWN report, but an emulator answered: its logs say why, as for a DOWN. */
     @Test
-    void doctorTreatsA503ThatSaysUpAsAPlain503() {
+    void doctorPointsA503ThatSaysUpAtTheLogs() {
         route("GET /_floci/health", 503, "{\"status\":\"UP\",\"cloud\":\"az\",\"services\":{}}");
 
-        CheckResult r = new EndpointReachableCheck(ProductProfile.AZ, publishing(ProductProfile.AZ))
+        CheckResult served = new EndpointReachableCheck(ProductProfile.AZ, publishing(ProductProfile.AZ))
+                .run(endpoint(), "floci-az-2", " --container floci-az-2 --endpoint " + endpoint());
+        CheckResult elsewhere = new EndpointReachableCheck(ProductProfile.AZ, containerWith(null))
                 .run(endpoint(), "floci-az-2", " --container floci-az-2");
 
-        assertEquals(CheckStatus.fail, r.status());
-        assertEquals("GET /_floci/health at " + endpoint() + " did not return 200", r.message());
-        assertEquals("Is Floci running? Try 'floci az start --container floci-az-2'.", r.fix());
+        for (CheckResult r : List.of(served, elsewhere)) {
+            assertEquals(CheckStatus.fail, r.status());
+            assertEquals("GET /_floci/health at " + endpoint() + " did not return 200", r.message());
+        }
+        assertEquals("Check 'floci az logs --container floci-az-2' for the cause.", served.fix());
+        assertEquals("Check that emulator's logs for the cause.", elsewhere.fix());
+    }
+
+    /** -o json carries that hint as the fix, under the same keys. */
+    @Test
+    void doctorJsonPointsA503ThatSaysUpAtTheLogs() throws Exception {
+        route("GET /_floci/health", 503, "{\"status\":\"UP\",\"cloud\":\"az\",\"services\":{}}");
+        DockerClient docker = publishing(ProductProfile.AZ);
+        DoctorCommand doctor = new DoctorCommand(ProductProfile.AZ, docker, List.of(new EndpointReachableCheck(ProductProfile.AZ, docker)));
+        PrintStream out = System.out;
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(outBuf));
+        int exit;
+        try {
+            exit = new CommandLine(doctor).execute("-o", "json", "--endpoint", endpoint());
+        } finally {
+            System.setOut(out);
+        }
+
+        assertEquals(1, exit);
+        assertEquals(List.of(Map.of("name", "endpoint.reachable", "status", "fail",
+                        "message", "GET /_floci/health at " + endpoint() + " did not return 200",
+                        "fix", "Check 'floci az logs' for the cause.")),
+                new ObjectMapper().readValue(outBuf.toString(), List.class));
     }
 
     /** A 503 without the contract's status, or nothing listening, is no emulator reporting DOWN. */
