@@ -32,7 +32,7 @@ public class AzEnvCommand implements Callable<Integer> {
 
     private static final String DEV_ACCOUNT = "devstoreaccount1";
     private static final String DEV_KEY =
-            "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMh0==";
+            "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
 
     private static final Set<String> ALL_SERVICES =
             Set.of("blob", "queue", "table", "functions", "app-config", "key-vault");

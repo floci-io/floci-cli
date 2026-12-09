@@ -2,6 +2,7 @@ package io.floci.cli.unit;
 
 import io.floci.cli.commands.az.AzEnvCommand;
 import io.floci.cli.commands.az.AzSetupCommand;
+import io.floci.cli.doctor.checks.AzCliConnectionStringCheck;
 import io.floci.cli.http.FlociException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -157,5 +158,23 @@ class AzEnvCommandTest {
         run(A);
 
         assertFalse(stderr.contains("Warning"), stderr);
+    }
+
+    // The well-known Azurite/devstoreaccount1 key. An emulator that checks keys refuses any other.
+    private static final String WELL_KNOWN_KEY =
+            "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+
+    @Test
+    void connectionStringCarriesTheWellKnownDevKey() {
+        String out = run(A);
+
+        assertTrue(out.contains("AccountKey=" + WELL_KNOWN_KEY + ";"), out);
+    }
+
+    @Test
+    void doctorSuggestsTheWellKnownDevKey() {
+        String conn = AzCliConnectionStringCheck.buildConnectionString("devstoreaccount1", "localhost", 4577);
+
+        assertTrue(conn.contains(";AccountKey=" + WELL_KNOWN_KEY + ";"), conn);
     }
 }
