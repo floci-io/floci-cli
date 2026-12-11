@@ -5,6 +5,7 @@ import io.floci.cli.ProductProfile;
 import io.floci.cli.docker.CachingDockerClient;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.http.EmulatorDownException;
+import io.floci.cli.http.EmulatorUnavailableException;
 import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.WrongEmulatorException;
 import io.floci.cli.output.Ansi;
@@ -62,15 +63,13 @@ public class ServicesCommand implements Callable<Integer> {
             printer.error(e.getMessage());
             return 1;
         } catch (EmulatorDownException e) {
-            // logs reads the container and ignores --endpoint.
-            String logs = global.instanceSelector().replace(" --endpoint " + GlobalOptions.shellWord(global.endpoint), "");
-            printer.error(e.getMessage() + "\n" + (GlobalOptions.publishes(docker, global.container, profile.defaultPort(), effectiveEndpoint)
-                    ? "Check '" + profile.explicitCommandPrefix() + " logs" + logs + "' for the cause."
-                    : "Check that emulator's logs for the cause."));
+            printer.error(e.getMessage() + "\n" + logsHint(effectiveEndpoint));
             return 1;
         } catch (Exception e) {
-            printer.error("Could not reach " + profile.displayName() + " at " + effectiveEndpoint
-                    + ".\nIs " + profile.displayName() + " running? Try '" + profile.explicitCommandPrefix() + " start" + global.instanceSelector() + "'.");
+            printer.error("Could not reach " + profile.displayName() + " at " + effectiveEndpoint + ".\n"
+                    + (e instanceof EmulatorUnavailableException
+                            ? logsHint(effectiveEndpoint)
+                            : "Is " + profile.displayName() + " running? Try '" + profile.explicitCommandPrefix() + " start" + global.instanceSelector() + "'."));
             return 1;
         }
 
@@ -89,5 +88,14 @@ public class ServicesCommand implements Callable<Integer> {
         }
 
         return 0;
+    }
+
+    /** The next step when the emulator at {@code endpoint} answered but cannot serve: its logs. */
+    private String logsHint(String endpoint) {
+        // logs reads the container and ignores --endpoint.
+        String logs = global.instanceSelector().replace(" --endpoint " + GlobalOptions.shellWord(global.endpoint), "");
+        return GlobalOptions.publishes(docker, global.container, profile.defaultPort(), endpoint)
+                ? "Check '" + profile.explicitCommandPrefix() + " logs" + logs + "' for the cause."
+                : "Check that emulator's logs for the cause.";
     }
 }

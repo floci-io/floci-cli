@@ -169,17 +169,45 @@ class ServicesErrorTest {
                 "Check 'floci aws logs' for the cause."), r.err());
     }
 
-    /** A 503 that says UP is no DOWN report: it fails like any other 503. */
+    /** A 503 that says UP is no DOWN report, but an emulator answered: its logs say why, as for a DOWN. */
     @Test
-    void a503ThatSaysUpIsNotReportedAsDown() {
+    void a503ThatSaysUpPointsAtTheLogsOfTheSameInstance() {
+        status = 503;
+        body = "{\"status\":\"UP\",\"cloud\":\"az\",\"services\":{\"blob\":\"running\"}}";
+
+        Run r = services(ProductProfile.AZ, server.getAddress().getPort() + "->4577/tcp",
+                "--container", "floci-az-2", "--endpoint", endpoint());
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of("Error: Could not reach Floci Azure at " + endpoint() + ".",
+                "Check 'floci az logs --container floci-az-2' for the cause."), r.err());
+    }
+
+    @Test
+    void a503ThatSaysUpThatNoContainerServesPointsAtItsOwnLogs() {
+        status = 503;
+        body = "{\"status\":\"UP\",\"cloud\":\"az\",\"services\":{\"blob\":\"running\"}}";
+
+        Run r = services(ProductProfile.AZ, null, "--container", "floci-az-2", "--endpoint", endpoint());
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of("Error: Could not reach Floci Azure at " + endpoint() + ".",
+                "Check that emulator's logs for the cause."), r.err());
+    }
+
+    @Test
+    void a503ThatSaysUpOnAwsNamesTheAwsTree() {
         status = 503;
         body = "{\"status\":\"UP\",\"cloud\":\"aws\",\"services\":{\"s3\":\"running\"}}";
 
-        Run r = run(endpoint(), "services");
+        for (String format : List.of("text", "json")) {
+            Run r = services(ProductProfile.AWS, server.getAddress().getPort() + "->4566/tcp", "-o", format);
 
-        assertEquals(1, r.exit());
-        assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
-                "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
+            assertEquals(1, r.exit());
+            assertEquals("", r.out());
+            assertEquals(List.of("Error: Could not reach Floci AWS at " + published() + ".",
+                    "Check 'floci aws logs' for the cause."), r.err());
+        }
     }
 
     @Test
@@ -207,6 +235,34 @@ class ServicesErrorTest {
         assertEquals(1, r.exit());
         assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
                 "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
+    }
+
+    /** Only a 503 is an emulator saying it cannot serve: another error that says UP still suggests start. */
+    @Test
+    void anotherErrorThatSaysUpStillSuggestsStart() {
+        status = 500;
+        body = "{\"status\":\"UP\",\"cloud\":\"aws\",\"services\":{\"s3\":\"running\"}}";
+
+        Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
+                "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
+    }
+
+    /** A 503 whose status is neither the contract's UP nor DOWN still suggests start. */
+    @Test
+    void a503WithAnotherStatusStillSuggestsStart() {
+        status = 503;
+        for (String other : List.of("OUT_OF_SERVICE", "up")) {
+            body = "{\"status\":\"" + other + "\",\"cloud\":\"aws\"}";
+
+            Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
+
+            assertEquals(1, r.exit());
+            assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
+                    "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
+        }
     }
 
     @Test
