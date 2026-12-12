@@ -6,6 +6,7 @@ import io.floci.cli.docker.CachingDockerClient;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.http.EmulatorDownException;
 import io.floci.cli.http.EmulatorUnavailableException;
+import io.floci.cli.http.FlociException;
 import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.WrongEmulatorException;
 import io.floci.cli.output.Ansi;
@@ -66,7 +67,11 @@ public class ServicesCommand implements Callable<Integer> {
             printer.error(e.getMessage() + "\n" + logsHint(effectiveEndpoint));
             return 1;
         } catch (Exception e) {
-            printer.error("Could not reach " + profile.displayName() + " at " + effectiveEndpoint + ".\n"
+            // An HTTP status is an answer: the endpoint was reached.
+            String opener = e instanceof FlociException f && f.status() != 0
+                    ? profile.displayName() + " at " + effectiveEndpoint + " did not return 200."
+                    : "Could not reach " + profile.displayName() + " at " + effectiveEndpoint + ".";
+            printer.error(opener + "\n"
                     + (e instanceof EmulatorUnavailableException
                             ? logsHint(effectiveEndpoint)
                             : "Is " + profile.displayName() + " running? Try '" + profile.explicitCommandPrefix() + " start" + global.instanceSelector() + "'."));

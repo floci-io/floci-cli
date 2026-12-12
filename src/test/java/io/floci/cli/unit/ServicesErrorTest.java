@@ -179,7 +179,7 @@ class ServicesErrorTest {
                 "--container", "floci-az-2", "--endpoint", endpoint());
 
         assertEquals(1, r.exit());
-        assertEquals(List.of("Error: Could not reach Floci Azure at " + endpoint() + ".",
+        assertEquals(List.of("Error: Floci Azure at " + endpoint() + " did not return 200.",
                 "Check 'floci az logs --container floci-az-2' for the cause."), r.err());
     }
 
@@ -191,7 +191,7 @@ class ServicesErrorTest {
         Run r = services(ProductProfile.AZ, null, "--container", "floci-az-2", "--endpoint", endpoint());
 
         assertEquals(1, r.exit());
-        assertEquals(List.of("Error: Could not reach Floci Azure at " + endpoint() + ".",
+        assertEquals(List.of("Error: Floci Azure at " + endpoint() + " did not return 200.",
                 "Check that emulator's logs for the cause."), r.err());
     }
 
@@ -205,7 +205,7 @@ class ServicesErrorTest {
 
             assertEquals(1, r.exit());
             assertEquals("", r.out());
-            assertEquals(List.of("Error: Could not reach Floci AWS at " + published() + ".",
+            assertEquals(List.of("Error: Floci AWS at " + published() + " did not return 200.",
                     "Check 'floci aws logs' for the cause."), r.err());
         }
     }
@@ -233,7 +233,7 @@ class ServicesErrorTest {
         Run r = run(endpoint(), "services");
 
         assertEquals(1, r.exit());
-        assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
+        assertEquals(List.of("Error: Floci AWS at " + endpoint() + " did not return 200.",
                 "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
     }
 
@@ -246,7 +246,7 @@ class ServicesErrorTest {
         Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
 
         assertEquals(1, r.exit());
-        assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
+        assertEquals(List.of("Error: Floci AWS at " + endpoint() + " did not return 200.",
                 "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
     }
 
@@ -256,6 +256,34 @@ class ServicesErrorTest {
         status = 503;
         for (String other : List.of("OUT_OF_SERVICE", "up")) {
             body = "{\"status\":\"" + other + "\",\"cloud\":\"aws\"}";
+
+            Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
+
+            assertEquals(1, r.exit());
+            assertEquals(List.of("Error: Floci AWS at " + endpoint() + " did not return 200.",
+                    "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
+        }
+    }
+
+    /** A 4xx is an answer too, even from a server that is not Floci. */
+    @Test
+    void a404WasStillReached() {
+        status = 404;
+        body = "Not Found";
+
+        Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of("Error: Floci AWS at " + endpoint() + " did not return 200.",
+                "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
+    }
+
+    /** Only an HTTP error status changes the opener: a redirect and a 200 that is not JSON keep it. */
+    @Test
+    void aRedirectOrA200ThatIsNotJsonKeepsTheOpener() {
+        body = "<html></html>";
+        for (int code : List.of(302, 200)) {
+            status = code;
 
             Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
 
