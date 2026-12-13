@@ -124,7 +124,11 @@ public class OciEnvCommand implements Callable<Integer> {
             printer.error(ShellExport.unsupported(shell));
             return 2;
         }
-        String endpoint = global.resolvedEndpoint(docker, printer::warn);
+        boolean[] notRunning = {false};
+        String endpoint = global.resolvedEndpoint(docker, problem -> {
+            notRunning[0] = true;
+            printer.warn(problem);
+        });
 
         Map<String, String> vars = new LinkedHashMap<>();
         // OCI SDKs and CLI take one endpoint for every service; ocilocal reads FLOCI_OCI_ENDPOINT.
@@ -132,7 +136,8 @@ public class OciEnvCommand implements Callable<Integer> {
         vars.put("FLOCI_OCI_ENDPOINT", endpoint);
         // The oracle/oci Terraform provider routes via per-client host overrides.
         vars.put("TF_VAR_CLIENT_HOST_OVERRIDES", terraformOverrides(endpoint));
-        warnUnrouted(printer, endpoint);
+        // A container already reported as not running has nothing to ask.
+        if (!notRunning[0]) warnUnrouted(printer, endpoint);
         // Select the throwaway profile written by 'floci oci setup', when present.
         // DEFAULT needs no selection — the OCI CLI uses it implicitly.
         try {
@@ -166,8 +171,26 @@ public class OciEnvCommand implements Callable<Integer> {
             return;
         }
         if (unrouted.isEmpty()) return;
-        printer.warn("TF_VAR_CLIENT_HOST_OVERRIDES does not route " + String.join(", ", unrouted)
+        printer.warn("TF_VAR_CLIENT_HOST_OVERRIDES does not route "
+                + unrouted.stream().map(OciEnvCommand::printable).collect(Collectors.joining(", "))
                 + ", which Floci OCI at " + endpoint + " runs, so Terraform sends those calls to real OCI.\n"
                 + "Run 'floci update' for a CLI that routes them, or add their clients to the variable yourself.");
+    }
+
+    /**
+     * {@code name} as the emulator sent it, with control and line-break characters escaped
+     * (as hex code points), so a health answer cannot add lines or terminal sequences to the warning.
+     */
+    public static String printable(String name) {
+        StringBuilder out = new StringBuilder();
+        name.codePoints().forEach(c -> {
+            if (Character.isISOControl(c) || Character.getType(c) == Character.LINE_SEPARATOR
+                    || Character.getType(c) == Character.PARAGRAPH_SEPARATOR) {
+                out.append(String.format("\\u%04x", c));
+            } else {
+                out.appendCodePoint(c);
+            }
+        });
+        return out.toString();
     }
 }

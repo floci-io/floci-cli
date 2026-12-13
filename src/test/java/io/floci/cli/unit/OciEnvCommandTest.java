@@ -3,6 +3,8 @@ package io.floci.cli.unit;
 import io.floci.cli.commands.oci.OciEnvCommand;
 import io.floci.cli.http.FlociException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import picocli.CommandLine;
 
 import java.io.ByteArrayOutputStream;
@@ -62,6 +64,14 @@ class OciEnvCommandTest {
     private record Run(int exit, String out, String err) {}
 
     private static Run run(OciEnvCommand.RunningServices running, String... args) {
+        String[] all = new String[args.length + 2];
+        all[0] = "--endpoint";
+        all[1] = ENDPOINT;
+        System.arraycopy(args, 0, all, 2, args.length);
+        return runAs(running, all);
+    }
+
+    private static Run runAs(OciEnvCommand.RunningServices running, String... args) {
         PrintStream out = System.out;
         PrintStream err = System.err;
         ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
@@ -69,11 +79,7 @@ class OciEnvCommandTest {
         System.setOut(new PrintStream(outBuf));
         System.setErr(new PrintStream(errBuf));
         try {
-            String[] all = new String[args.length + 2];
-            all[0] = "--endpoint";
-            all[1] = ENDPOINT;
-            System.arraycopy(args, 0, all, 2, args.length);
-            int exit = new CommandLine(new OciEnvCommand(new InstanceHintsTest.FakeDocker(), running)).execute(all);
+            int exit = new CommandLine(new OciEnvCommand(new InstanceHintsTest.FakeDocker(), running)).execute(args);
             return new Run(exit, outBuf.toString(), errBuf.toString());
         } finally {
             System.setOut(out);
@@ -139,5 +145,58 @@ class OciEnvCommandTest {
 
         assertEquals(0, r.exit());
         assertTrue(r.out().contains("\"TF_VAR_CLIENT_HOST_OVERRIDES\" : \"" + expectedOverrides() + "\""), r.out());
+    }
+
+    /** A health answer cannot add lines or terminal sequences to the warning. */
+    @Test
+    void anUnknownNameIsShownWithItsControlCharactersEscaped() {
+        Run r = run(endpoint -> new String[] {"evil\nfake line\u001b[31m"}, "--no-color");
+
+        assertEquals(0, r.exit());
+        assertTrue(r.err().contains("does not route evil\\u000afake line\\u001b[31m, which"), r.err());
+        assertFalse(r.err().contains("\u001b"), r.err());
+        assertEquals(2, r.err().strip().split("\n").length, r.err());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "queue, queue",
+            "new-service.v2, new-service.v2",
+    })
+    void printableKeepsPlainNames(String name, String shown) {
+        assertEquals(shown, OciEnvCommand.printable(name));
+    }
+
+    @Test
+    void printableEscapesControlsAndLineSeparators() {
+        assertEquals("a\\u0009b\\u2028c\\u0085d", OciEnvCommand.printable("a\tb\u2028c\u0085d"));
+    }
+
+    /** A container already reported as not running is not asked what it runs (FakeDocker finds no container). */
+    @Test
+    void aContainerThatIsNotRunningIsNotAsked() {
+        boolean[] asked = {false};
+        Run r = runAs(endpoint -> {
+            asked[0] = true;
+            return new String[] {"newservice"};
+        });
+
+        assertEquals(0, r.exit(), r.err());
+        assertFalse(asked[0], r.err());
+        assertTrue(r.out().contains("TF_VAR_CLIENT_HOST_OVERRIDES"), r.out());
+        assertTrue(r.err().contains("Container 'floci-oci' is not running."), r.err());
+        assertFalse(r.err().contains("does not route"), r.err());
+    }
+
+    /** An endpoint given on the command line may be an emulator outside Docker, so it is still asked. */
+    @Test
+    void anExplicitEndpointIsStillAsked() {
+        boolean[] asked = {false};
+        run(endpoint -> {
+            asked[0] = true;
+            return new String[0];
+        }, "--container", "floci-oci-envtest-missing");
+
+        assertTrue(asked[0]);
     }
 }
