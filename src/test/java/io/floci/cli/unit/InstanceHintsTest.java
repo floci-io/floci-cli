@@ -18,6 +18,7 @@ import io.floci.cli.docker.DockerClient;
 import io.floci.cli.docker.DockerException;
 import io.floci.cli.doctor.checks.ContainerRunningCheck;
 import io.floci.cli.doctor.checks.ImagePresentCheck;
+import io.floci.cli.http.FlociException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -35,6 +36,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class InstanceHintsTest {
     @TempDir Path temp;
+    // No emulator answers: oci env exports every Terraform client without asking one.
+    private static final OciEnvCommand.RunningServices NO_OCI = endpoint -> { throw new FlociException("not running"); };
     private static final List<ProductProfile> PRODUCTS = List.of(ProductProfile.AWS, ProductProfile.GCP, ProductProfile.AZ, ProductProfile.OCI);
     static class FakeDocker extends DockerClient {
         boolean running;
@@ -94,7 +97,7 @@ class InstanceHintsTest {
     void envLoadHintsPreserveTheProfileInAllFourTrees() throws Exception {
         FakeDocker docker = new FakeDocker();
         for (Callable<Integer> env : List.<Callable<Integer>>of(new EnvCommand(docker), new GcpEnvCommand(docker),
-                new OciEnvCommand(docker), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, docker))) {
+                new OciEnvCommand(docker, NO_OCI), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, docker))) {
             Run result = run(env, "--profile", "team alpha");
             assertEquals(0, result.exit(), result.err());
             assertTrue(result.out().contains("env --profile 'team alpha' -o text"), result.out());
@@ -104,22 +107,22 @@ class InstanceHintsTest {
     void envLoadHintsQuoteForTheShellTheyAreFor() throws Exception {
         Files.writeString(temp.resolve("team's.yaml"), "container: other\nendpoint: http://127.0.0.1:1\n");
         for (Callable<Integer> env : List.<Callable<Integer>>of(new EnvCommand(new FakeDocker()), new GcpEnvCommand(new FakeDocker()),
-                new OciEnvCommand(new FakeDocker()), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, new FakeDocker()))) {
+                new OciEnvCommand(new FakeDocker(), NO_OCI), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, new FakeDocker()))) {
             assertTrue(run(env, "--profile", "team's").out().contains("--profile 'team'\\''s' -o text)\""));
         }
         for (Callable<Integer> env : List.<Callable<Integer>>of(new EnvCommand(new FakeDocker()), new GcpEnvCommand(new FakeDocker()),
-                new OciEnvCommand(new FakeDocker()), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, new FakeDocker()))) {
+                new OciEnvCommand(new FakeDocker(), NO_OCI), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, new FakeDocker()))) {
             String out = run(env, "--profile", "team's", "--shell", "powershell").out();
             assertTrue(out.contains("--profile 'team''s' -o text --shell powershell | Invoke-Expression"), out);
         }
         for (Callable<Integer> env : List.<Callable<Integer>>of(new EnvCommand(new FakeDocker()), new GcpEnvCommand(new FakeDocker()),
-                new OciEnvCommand(new FakeDocker()), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, new FakeDocker()))) {
+                new OciEnvCommand(new FakeDocker(), NO_OCI), new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, new FakeDocker()))) {
             String out = run(env, "--profile", "team's", "--shell", "fish").out();
             assertTrue(out.contains("--profile 'team\\'s' -o text --shell fish | source"), out);
         }
     }
     private List<Callable<Integer>> allEnvCommands() {
-        return List.of(new EnvCommand(new FakeDocker()), new GcpEnvCommand(new FakeDocker()), new OciEnvCommand(new FakeDocker()),
+        return List.of(new EnvCommand(new FakeDocker()), new GcpEnvCommand(new FakeDocker()), new OciEnvCommand(new FakeDocker(), NO_OCI),
                 new AzEnvCommand(temp, endpoint -> { throw new AssertionError("no cert expected"); }, new FakeDocker()));
     }
     @Test

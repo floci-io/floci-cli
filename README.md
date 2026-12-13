@@ -728,8 +728,10 @@ Variables exported:
 |----------|---------|
 | `OCI_CLI_ENDPOINT` | Default `--endpoint` for the `oci` CLI |
 | `FLOCI_OCI_ENDPOINT` | Used by this CLI and the `ocilocal` wrapper |
-| `TF_VAR_CLIENT_HOST_OVERRIDES` | Per-client host overrides for the `oracle/oci` Terraform provider |
+| `TF_VAR_CLIENT_HOST_OVERRIDES` | Per-client host overrides for the `oracle/oci` Terraform provider, routing every client floci-oci's own Terraform suite routes to the emulator (a client left out goes to real OCI) |
 | `OCI_CLI_PROFILE` | The profile `floci oci setup` wrote (default `FLOCI`); only exported when detected in `~/.oci/config`, and skipped for `DEFAULT` |
+
+When the emulator is running and reports a service this CLI does not route yet, `floci oci env` names it on stderr. One provider client cannot be overridden: its core `WorkRequestClient` always calls `https://iaas.us-ashburn-1.oraclecloud.com`, so Autonomous Database creates and updates do not complete through `TF_VAR_CLIENT_HOST_OVERRIDES` alone (floci-oci's [compatibility tests](https://github.com/floci-io/floci-oci/blob/main/compatibility-tests/README.md) show how its Docker suites answer that host).
 
 ### `floci oci setup`
 
