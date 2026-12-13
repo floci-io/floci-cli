@@ -25,7 +25,7 @@ all OCI instances; only the endpoint differs per instance.
 |----------|---------|
 | `OCI_CLI_ENDPOINT` | Default `--endpoint` for every `oci` command |
 | `FLOCI_OCI_ENDPOINT` | Used by floci-cli and the `ocilocal` wrapper |
-| `TF_VAR_CLIENT_HOST_OVERRIDES` | Host overrides for the `oracle/oci` Terraform provider |
+| `TF_VAR_CLIENT_HOST_OVERRIDES` | Host overrides for the `oracle/oci` Terraform provider: every client floci-oci's own Terraform suite routes |
 | `OCI_CLI_PROFILE` | `FLOCI`, when that profile exists (not exported for `DEFAULT`) |
 
 OCI uses one endpoint for every service, so there are no per-service variables.
@@ -35,6 +35,11 @@ OCI uses one endpoint for every service, so there are no per-service variables.
 - Without `OCI_CLI_PROFILE=FLOCI`, `oci` uses the `DEFAULT` profile, which may be the user's
   real tenancy. Always `eval "$(floci oci env -o text)"` first, or pass `--profile FLOCI`
   and `--endpoint http://localhost:4599` to `oci`.
+- Terraform: the `oracle/oci` provider routes each client separately, and any client missing
+  from `TF_VAR_CLIENT_HOST_OVERRIDES` goes to real OCI. The provider reads that variable from
+  the environment, so load `floci oci env` before `terraform`; a stderr warning from `env` names
+  services it does not route. The provider's core `WorkRequestClient` always calls real OCI
+  (`iaas.us-ashburn-1`), so Autonomous Database creates and updates cannot finish through the overrides alone.
 - In SDK code, set the endpoint on every client (`client.setEndpoint("http://localhost:4599")`
   in Java, `service_endpoint=` in Python) and build auth from the FLOCI profile.
 
