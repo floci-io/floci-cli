@@ -236,7 +236,7 @@ public class FlociHttpClient {
             if ("UP".equals(status)) throw new EmulatorUnavailableException("Server returned HTTP 503 for " + path);
         }
         checkStatus(resp, path);
-        JsonNode node = readJson(resp.body(), path);
+        JsonNode node = readJson(resp, path);
         return new HealthInfo(
                 node.path("version").asText("unknown"),
                 node.path("original_edition").asText(node.path("edition").asText("community")),
@@ -400,7 +400,7 @@ public class FlociHttpClient {
     private JsonNode getJson(String path, Duration timeout) throws FlociException {
         HttpResponse<String> resp = get(path, timeout);
         checkStatus(resp, path);
-        return readJson(resp.body(), path);
+        return readJson(resp, path);
     }
 
     /** One GET, whatever its status; transport failures become a {@link FlociException}. */
@@ -463,7 +463,7 @@ public class FlociHttpClient {
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             checkStatus(resp, path);
             if (resp.body() == null || resp.body().isBlank()) return Map.of();
-            return MAPPER.convertValue(readJson(resp.body(), path), Map.class);
+            return MAPPER.convertValue(readJson(resp, path), Map.class);
         } catch (FlociException e) {
             throw e;
         } catch (ConnectException e) {
@@ -504,19 +504,19 @@ public class FlociHttpClient {
         if (status >= 300 && status < 400) {
             String location = resp.headers().firstValue("Location").orElse("another address");
             throw new FlociException("Server redirected " + path + " to " + location + ".\n"
-                    + "Point --endpoint at the address Floci listens on.");
+                    + "Point --endpoint at the address Floci listens on.", status);
         }
         if (status >= 400) {
             throw new FlociException("Server returned HTTP " + status + " for " + path, status);
         }
     }
 
-    private JsonNode readJson(String body, String path) throws FlociException {
+    private JsonNode readJson(HttpResponse<String> resp, String path) throws FlociException {
         try {
-            return MAPPER.readTree(body);
+            return MAPPER.readTree(resp.body());
         } catch (Exception e) {
             throw new FlociException("The response from " + endpoint + path + " is not JSON, so this may not be a Floci server.\n"
-                    + "Run '" + commandPrefix + " status' to see the endpoint the emulator answers on.");
+                    + "Run '" + commandPrefix + " status' to see the endpoint the emulator answers on.", resp.statusCode());
         }
     }
 

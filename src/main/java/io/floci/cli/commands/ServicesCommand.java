@@ -67,6 +67,11 @@ public class ServicesCommand implements Callable<Integer> {
             printer.error(e.getMessage() + "\n" + logsHint(effectiveEndpoint));
             return 1;
         } catch (Exception e) {
+            // A 3xx, or a 2xx that is not JSON: the client's message names the answer.
+            if (e instanceof FlociException f && f.status() > 0 && f.status() < 400) {
+                printer.error(f.getMessage());
+                return 1;
+            }
             // An HTTP status is an answer: the endpoint was reached.
             String opener = e instanceof FlociException f && f.status() != 0
                     ? profile.displayName() + " at " + effectiveEndpoint + " did not return 200."

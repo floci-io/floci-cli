@@ -278,18 +278,43 @@ class ServicesErrorTest {
                 "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
     }
 
-    /** Only an HTTP error status changes the opener: a redirect and a 200 that is not JSON keep it. */
+    /** A redirect is an answer too: the client's message says so, not "Could not reach". */
     @Test
-    void aRedirectOrA200ThatIsNotJsonKeepsTheOpener() {
+    void aRedirectPrintsTheClientsMessage() {
+        status = 302;
         body = "<html></html>";
-        for (int code : List.of(302, 200)) {
-            status = code;
 
-            Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
+        Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of("Error: Server redirected /_floci/health to another address.",
+                "Point --endpoint at the address Floci listens on."), r.err());
+    }
+
+    @Test
+    void a200ThatIsNotJsonPrintsTheClientsMessage() {
+        status = 200;
+        body = "<html></html>";
+
+        Run r = services(ProductProfile.AWS, null, "--endpoint", endpoint());
+
+        assertEquals(1, r.exit());
+        assertEquals(List.of("Error: The response from " + endpoint() + "/_floci/health is not JSON, so this may not be a Floci server.",
+                "Run 'floci status' to see the endpoint the emulator answers on."), r.err());
+    }
+
+    /** An endpoint with a newline fails before any request: nothing answered. */
+    @Test
+    void anEndpointWithANewlineStillSuggestsStart() {
+        String typed = endpoint() + "\n";
+
+        for (String format : List.of("text", "json")) {
+            Run r = services(ProductProfile.AWS, null, "--endpoint", typed, "-o", format);
 
             assertEquals(1, r.exit());
-            assertEquals(List.of("Error: Could not reach Floci AWS at " + endpoint() + ".",
-                    "Is Floci AWS running? Try 'floci aws start --endpoint " + endpoint() + "'."), r.err());
+            assertEquals("", r.out());
+            assertEquals(("Error: Could not reach Floci AWS at " + typed + ".\n"
+                    + "Is Floci AWS running? Try 'floci aws start --endpoint '" + typed + "''.").lines().toList(), r.err());
         }
     }
 
