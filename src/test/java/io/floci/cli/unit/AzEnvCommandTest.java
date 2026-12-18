@@ -172,6 +172,15 @@ class AzEnvCommandTest {
     }
 
     @Test
+    void sdkVarsExportTheWellKnownDevKey() {
+        String text = run(A, "--format", "sdk-vars");
+        String json = run(A, "--format", "sdk-vars", "-o", "json");
+
+        assertTrue(text.lines().anyMatch(l -> l.contains("AZURE_STORAGE_KEY") && l.contains(WELL_KNOWN_KEY)), text);
+        assertTrue(json.contains("\"AZURE_STORAGE_KEY\"") && json.contains(WELL_KNOWN_KEY), json);
+    }
+
+    @Test
     void doctorSuggestsTheWellKnownDevKey() {
         String conn = AzCliConnectionStringCheck.buildConnectionString("devstoreaccount1", "localhost", 4577);
 
