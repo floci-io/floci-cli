@@ -4,7 +4,7 @@ name: Release Please
 #
 # On every push to main, release-please keeps one release PR open with the next version in
 # pom.xml and the CHANGELOG.md entry. Merging that PR tags the release (plain X.Y.Z, no "v",
-# which the installers, the update notifier and the Homebrew formula rely on) and creates the
+# which the installers, the update notifier and the Homebrew formula rely on) and creates a draft
 # GitHub Release. The jobs below then build and attach the binaries, bump the Homebrew tap and
 # scan the tag.
 #
@@ -33,7 +33,7 @@ permissions:
 
 jobs:
   # Step 1: Maintain the release PR (version bump in pom.xml + changelog) and, once it is merged,
-  # tag the release and create the GitHub Release.
+  # tag the release and create a draft GitHub Release.
   release-please:
     # A tag recovery skips this job, so a release-please failure (e.g. an expired GH_TOKEN) cannot
     # block re-publishing an existing tag.
@@ -57,7 +57,7 @@ jobs:
 
 
   # Step 2: Build the native binaries and the jar from the tag, smoke-test them and attach them
-  # to the GitHub Release.
+  # to the draft GitHub Release before publishing it.
   publish:
     needs: release-please
     if: >-
