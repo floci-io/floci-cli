@@ -8,11 +8,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * BL-067: the rows of README's "Exit Codes" section that need neither Docker nor a server. They
@@ -87,6 +91,41 @@ class ExitCodeTableTest {
         }
 
         assertEquals(expected, exit, commandLine + "\n" + errBuf);
+    }
+
+    /** Tie representative Docker-free CLI outcomes to the actual README table columns. */
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+            "2; wait; --timeout; wait --timeout 0s",
+            "2; doctor; --check; doctor --check no.such.check",
+            "2; update; --version; update --version not-a-version",
+            "2; start; --port; start --port 70000",
+            "2; env; --shell; env --shell tcsh",
+            "2; env; --service; gcp env --container floci-env-test-none --service pubusb",
+            "2; env; --format; az env --container floci-env-test-none --format sdkvars",
+            "1; config profile ...; not found; config profile show no-such-profile",
+            "1; config validate; cannot be read; config validate -f no-such-compose-file.yml",
+            "0; config profile ...; done; config profile list"
+    })
+    void readmeExitCodeColumnsMatchTheCli(int expected, String command, String reason, String invocation) throws IOException {
+        String readme = Files.readString(Path.of("README.md"));
+        int start = readme.indexOf("## Exit Codes");
+        assertTrue(start >= 0, "README Exit Codes section is missing");
+        int end = readme.indexOf("\n## ", start + 1);
+        String section = readme.substring(start, end < 0 ? readme.length() : end);
+        List<List<String>> rows = section.lines().filter(line -> line.startsWith("|"))
+                .map(line -> Arrays.stream(line.substring(1, line.length() - 1).split("\\|", -1))
+                        .map(cell -> cell.replace("`", "").trim()).toList())
+                .filter(cells -> cells.size() == 4)
+                .toList();
+        assertEquals(List.of("Command", "0", "1", "2"), rows.getFirst(), "exit-code table header");
+        List<String> row = rows.stream().skip(2)
+                .filter(cells -> Arrays.stream(cells.getFirst().split(","))
+                        .map(String::trim).anyMatch(command::equals))
+                .findFirst().orElseThrow(() -> new AssertionError("README row missing: " + command));
+        assertTrue(row.get(expected + 1).contains(reason),
+                "README must document '" + reason + "' under exit " + expected + " for " + command);
+        theDocumentedCode(expected, invocation);
     }
 
     /** The guard on the test itself: a profile saved in the real home directory is not visible here. */
