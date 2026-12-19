@@ -1,0 +1,5 @@
+# product contract pre-contract
+aws floci/floci:2.6.0 floci/floci:2.3.0
+az floci/floci-az:0.18.0 floci/floci-az:0.15.0
+gcp floci/floci-gcp:0.14.0 floci/floci-gcp:0.11.0
+oci floci/floci-oci:0.7.0 floci/floci-oci:0.5.0

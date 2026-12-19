@@ -819,6 +819,10 @@ handled too: floci-gcp before 0.14.0 and floci-oci before 0.7.0 on their `/_floc
 command says reset is not available and exits 1. Without `--yes` and with no terminal to ask on, it
 exits 2.
 
+Health, info, init, reset and TLS certificate requests use the same `/_floci/*` paths
+for every product. Older AWS images that lack `/_floci/tls-cert` can still return the CA
+through `/_floci/ca.pem`; an explicit TLS-disabled response is final.
+
 Reset never guesses which server to wipe:
 
 - An `--endpoint` you type is used as given.

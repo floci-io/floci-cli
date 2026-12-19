@@ -12,6 +12,7 @@ import io.floci.cli.doctor.checks.EndpointReachableCheck;
 import io.floci.cli.http.EmulatorUnavailableException;
 import io.floci.cli.http.FlociException;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.TlsUnavailableException;
 import io.floci.cli.http.WrongEmulatorException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,12 +50,14 @@ class ControlPlaneFallbackTest {
     private ExecutorService executor;
     private final Map<String, Answer> routes = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<String> acceptHeaders = new CopyOnWriteArrayList<>();
     private final Map<String, Long> delaysMillis = new ConcurrentHashMap<>();
 
     @BeforeEach
     void start() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
+            acceptHeaders.add(String.valueOf(exchange.getRequestHeaders().getFirst("Accept")));
             String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
             requests.add(key);
             Answer answer = routes.getOrDefault(key, new Answer(404, ""));
@@ -121,6 +124,50 @@ class ControlPlaneFallbackTest {
         t.route("GET " + prefix + "/health", 200, "{\"version\":\"0.11.0\",\"services\":[\"storage\"]}");
         t.route("POST " + prefix + "/state/reset", 200, "{\"status\":\"OK\"}");
         t.route("GET " + prefix + "/init", 200, "{\"completed\":{\"boot\":true,\"start\":true,\"ready\":true,\"shutdown\":false}}");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"aws", "az", "gcp", "oci"})
+    void everyProductUsesTheWholeStandardControlPlane(String name) throws Exception {
+        ProductProfile product = switch (name) {
+            case "aws" -> ProductProfile.AWS;
+            case "az" -> ProductProfile.AZ;
+            case "gcp" -> ProductProfile.GCP;
+            default -> ProductProfile.OCI;
+        };
+        route("GET /_floci/health", 200, "{\"status\":\"UP\",\"cloud\":\"" + name + "\",\"services\":{}}");
+        route("GET /_floci/info", 200, "{\"version\":\"1.0.0\"}");
+        route("GET /_floci/init", 200, "{\"completed\":{\"ready\":true}}");
+        route("POST /_floci/state/reset", 204, "");
+        route("GET /_floci/tls-cert", 200, "test-ca-pem");
+        FlociHttpClient client = client(product);
+        client.health();
+        assertEquals("1.0.0", client.info().version());
+        assertTrue(client.initState().ready());
+        client.resetState();
+        assertEquals("test-ca-pem", client.tlsCert());
+        assertFalse(client.usedLegacyFallback());
+        assertEquals(List.of("GET /_floci/health", "GET /_floci/info", "GET /_floci/init",
+                "POST /_floci/state/reset", "GET /_floci/tls-cert"), requests);
+    }
+
+    @Test
+    void oldAwsCertificateFallsBackToCaPemOnlyAfter404() throws Exception {
+        route("GET /_floci/tls-cert", 404, "not found");
+        route("GET /_floci/ca.pem", 200, "old-ca-pem");
+        FlociHttpClient client = client(ProductProfile.AWS);
+        assertEquals("old-ca-pem", client.tlsCert());
+        assertTrue(client.usedLegacyFallback());
+        assertEquals("old-ca-pem", client.tlsCert());
+        assertEquals(List.of("GET /_floci/tls-cert", "GET /_floci/ca.pem", "GET /_floci/ca.pem"), requests);
+        assertEquals(List.of("null", "null", "null"), acceptHeaders, "PEM endpoints must accept the request");
+    }
+
+    @Test
+    void explicitTlsOffDoesNotProbeTheLegacyCertificate() {
+        route("GET /_floci/tls-cert", 404, "{\"tlsEnabled\":false,\"message\":\"TLS is not enabled\"}");
+        assertThrows(TlsUnavailableException.class, () -> client(ProductProfile.AWS).tlsCert());
+        assertEquals(List.of("GET /_floci/tls-cert"), requests);
     }
 
     // ---- gcp and oci: a 404 on /_floci/health is a pre-contract image ----------------------

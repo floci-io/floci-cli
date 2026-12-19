@@ -76,6 +76,24 @@ ln -s AGENTS.md GEMINI.md
 
 - **Structured output.** Every command must support `-o json|yaml` via `printer.structured(...)` alongside its text output.
 
+### Control-plane image compatibility
+
+All products use `/_floci/health`, `info`, `init`, `state/reset` and `tls-cert`. Keep the
+legacy fallbacks while older pinned images are supported. `ControlPlaneFallbackTest`
+checks exact requests and rejection/error cases using local HTTP servers.
+
+`ControlPlaneImageIntegrationTest` exercises disposable real emulators without mounting the
+Docker socket. Its image references are pinned in
+`src/test/resources/contracts/control-plane-images.tsv`. Run both sets after pulling their images:
+
+```sh
+mvn test -Pintegration -Dtest=ControlPlaneImageIntegrationTest -Dfloci.test.imageSet=contract
+mvn test -Pintegration -Dtest=ControlPlaneImageIntegrationTest -Dfloci.test.imageSet=legacy
+```
+
+The integration workflow runs both sets alongside the existing lifecycle suite. Update the
+pins deliberately and keep at least one pre-contract image per product until its fallback is retired.
+
 ## Scope
 
 `floci-cli` manages Floci itself: lifecycle, config, diagnostics, state. Out of scope (PRs in these areas will be declined):
