@@ -91,7 +91,7 @@ public final class ComposeCheck {
 
         // The container side is what the emulator opens; the host side may be any socket (Podman's,
         // a rootless Docker's), so only the target is checked.
-        if (mounts.stream().noneMatch(m -> DOCKER_SOCK.equals(stripTrailingSlash(m.target())))) {
+        if (mounts.stream().noneMatch(m -> !m.temporary() && DOCKER_SOCK.equals(stripTrailingSlash(m.target())))) {
             (dockerSockRequired ? errors : warnings)
                     .add("Missing " + DOCKER_SOCK + " volume mount — required for " + dockerSockNeededFor);
         }

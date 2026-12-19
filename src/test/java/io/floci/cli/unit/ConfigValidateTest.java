@@ -433,6 +433,16 @@ class ConfigValidateTest {
         assertTrue(r.errors().getFirst().contains(tempDir.resolve("state/data").toString()), r.errors().toString());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"    tmpfs: /var/run/docker.sock\n", "    tmpfs: [/var/run/docker.sock]\n",
+            "      - {type: tmpfs, target: /var/run/docker.sock}\n"})
+    void aTmpfsDirectoryCannotSatisfyTheDockerSocketCheck(String tmpfs) throws Exception {
+        String compose = service("4566", tmpfs).replace("      - /var/run/docker.sock:/var/run/docker.sock\n", "");
+        ComposeCheck.Report r = aws(compose);
+        assertFalse(r.valid());
+        assertTrue(r.errors().getFirst().contains("Missing /var/run/docker.sock"), r.errors().toString());
+    }
+
     // ---- image ---------------------------------------------------------------------------------
 
     @Test
