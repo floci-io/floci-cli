@@ -73,7 +73,21 @@ public class FlociHttpClient {
         this(endpoint, product.controlPrefix(), product.commandPrefix(), product);
     }
 
+    /** Injects an HTTP transport while retaining the explicit control-prefix behavior. */
+    public FlociHttpClient(String endpoint, String controlPrefix, HttpClient http) {
+        this(endpoint, controlPrefix, "floci", null, http);
+    }
+
     private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix, ProductProfile product) {
+        // HTTP/1.1: the emulators speak it, and the default (HTTP/2) first tries an h2c upgrade on
+        // every plain-http request. Redirects are not followed; see checkStatus.
+        this(endpoint, controlPrefix, commandPrefix, product, HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(5))
+                .build());
+    }
+
+    private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix, ProductProfile product, HttpClient http) {
         this.commandPrefix = commandPrefix;
         this.product = product;
         // Request paths go before an endpoint's query: http://h:1/?x=1 + /health is http://h:1/health?x=1.
@@ -85,12 +99,7 @@ public class FlociHttpClient {
         base = query >= 0 ? base.substring(0, query) : base;
         this.endpoint = base.replaceAll("/+$", "");
         this.controlPrefix = trimSlash(controlPrefix);
-        // HTTP/1.1: the emulators speak it, and the default (HTTP/2) first tries an h2c upgrade on
-        // every plain-http request. Redirects are not followed; see checkStatus.
-        this.http = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(5))
-                .build();
+        this.http = http;
     }
 
     private static String trimSlash(String prefix) {
@@ -417,33 +426,44 @@ public class FlociHttpClient {
                     .header("Accept", "application/json")
                     .GET()
                     .build();
-            // HttpRequest.timeout stops counting once the headers arrive, so a server that stalls
-            // mid-body would outlive it; the whole exchange is bounded here and cancelled on expiry.
-            CompletableFuture<HttpResponse<String>> pending = http.sendAsync(req, HttpResponse.BodyHandlers.ofString());
-            HttpResponse<String> resp;
-            try {
-                resp = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (TimeoutException e) {
-                pending.cancel(true);
-                throw timedOut(path, reported);
-            } catch (ExecutionException e) {
-                if (e.getCause() instanceof ConnectException) throw (ConnectException) e.getCause();
-                // The request's own timeout (no headers yet) can fire just before the one above:
-                // the same event, so the same message.
-                if (e.getCause() instanceof HttpTimeoutException) throw timedOut(path, reported);
-                throw new FlociException("Request failed: " + e.getCause().getMessage());
-            }
-            return resp;
+            return exchange(req, HttpResponse.BodyHandlers.ofString(), path, timeout, reported);
         } catch (FlociException e) {
             throw e;
+        } catch (Exception e) {
+            throw requestFailed(e);
+        }
+    }
+
+    /** Bounds the entire response, including a body that stalls after the headers arrive. */
+    private <T> HttpResponse<T> exchange(HttpRequest request, HttpResponse.BodyHandler<T> handler,
+                                        String path, Duration timeout, Duration reported) throws FlociException {
+        CompletableFuture<HttpResponse<T>> pending = http.sendAsync(request, handler);
+        try {
+            return pending.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            pending.cancel(true);
+            throw timedOut(path, reported);
         } catch (InterruptedException e) {
+            pending.cancel(true);
             Thread.currentThread().interrupt();
             throw new FlociException("Request interrupted.\nRe-run the command.");
-        } catch (ConnectException e) {
-            throw new FlociException("Connection refused at " + endpoint + ". Is Floci running? Try '" + commandPrefix + " status' or '" + commandPrefix + " start'.");
-        } catch (Exception e) {
-            throw new FlociException("Request failed: " + e.getMessage());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof ConnectException) {
+                throw new FlociException("Connection refused at " + endpoint + ". Is Floci running? Try '"
+                        + commandPrefix + " status' or '" + commandPrefix + " start'.");
+            }
+            // The request's own timeout (before headers) may fire just before the deadline above.
+            if (cause instanceof HttpTimeoutException) throw timedOut(path, reported);
+            throw requestFailed(cause);
         }
+    }
+
+    private FlociException requestFailed(Throwable cause) {
+        String detail = cause.getMessage();
+        if (detail == null || detail.isBlank()) detail = cause.getClass().getSimpleName();
+        return new FlociException("Request failed: " + detail + "\nCheck the endpoint " + endpoint
+                + " or run '" + commandPrefix + " status'.");
     }
 
     private FlociException timedOut(String path, Duration timeout) {
@@ -460,16 +480,15 @@ public class FlociHttpClient {
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
-            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> resp = exchange(req, HttpResponse.BodyHandlers.ofString(), path,
+                    Duration.ofSeconds(30), Duration.ofSeconds(30));
             checkStatus(resp, path);
             if (resp.body() == null || resp.body().isBlank()) return Map.of();
             return MAPPER.convertValue(readJson(resp, path), Map.class);
         } catch (FlociException e) {
             throw e;
-        } catch (ConnectException e) {
-            throw new FlociException("Connection refused at " + endpoint + ". Is Floci running? Try '" + commandPrefix + " start'.");
         } catch (Exception e) {
-            throw new FlociException("Request failed: " + e.getMessage());
+            throw requestFailed(e);
         }
     }
 
@@ -480,12 +499,13 @@ public class FlociHttpClient {
                     .timeout(Duration.ofSeconds(10))
                     .DELETE()
                     .build();
-            HttpResponse<Void> resp = http.send(req, HttpResponse.BodyHandlers.discarding());
+            HttpResponse<Void> resp = exchange(req, HttpResponse.BodyHandlers.discarding(), path,
+                    Duration.ofSeconds(10), Duration.ofSeconds(10));
             checkStatus(resp, path);
         } catch (FlociException e) {
             throw e;
         } catch (Exception e) {
-            throw new FlociException("Request failed: " + e.getMessage());
+            throw requestFailed(e);
         }
     }
 
