@@ -22,10 +22,30 @@ for asset in "${assets[@]}"; do
   files+=("$dist/$asset")
 done
 # Check the local payload before touching a release, including the JAR as well as native binaries.
-(cd "$dist" && sha256sum --check sha256sums.txt)
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$dist" && sha256sum --check sha256sums.txt)
+elif command -v shasum >/dev/null 2>&1; then
+  (cd "$dist" && shasum -a 256 --check sha256sums.txt)
+else
+  echo "Install sha256sum or shasum to verify release assets before publishing." >&2
+  exit 1
+fi
 
 # A recovery run may target an already published release. Never turn it back into a draft.
-draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
+if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+  # A failed lookup can also mean bad credentials or an outage. Create only after an HTTP 404.
+  if response=$(gh api --include "repos/${GH_REPO:?Set GH_REPO to owner/repository}/releases/tags/$tag" 2>&1); then
+    echo "Could not read release metadata. Retry this workflow before publishing." >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$response" | grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)'; then
+    printf '%s\n' "$response" >&2
+    echo "Could not look up the release. Check GitHub access and retry this workflow." >&2
+    exit 1
+  fi
+  gh release create "$tag" --draft --verify-tag --title "floci $tag" --generate-notes
+  draft=true
+fi
 gh release upload "$tag" "${files[@]}" --clobber
 uploaded=$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
 for asset in "${assets[@]}"; do

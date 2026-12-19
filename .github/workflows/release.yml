@@ -193,9 +193,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Build jobs use the release tag; publishing uses this workflow's revision so recovery
+      # of an older tag can load scripts that did not exist when that version was released.
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ github.workflow_sha }}
 
       - uses: actions/download-artifact@v4
         with:
