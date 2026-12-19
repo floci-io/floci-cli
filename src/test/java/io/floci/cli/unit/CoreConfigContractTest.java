@@ -77,6 +77,8 @@ class CoreConfigContractTest {
             JsonNode env = compose.path("services").path(template.getValue().defaultContainer()).path("environment");
             String canonical = env.path(template.getValue().envVar("DOCKER_NETWORK")).asText();
             assertFalse(canonical.isBlank(), template.getKey());
+            assertEquals(compose.path("networks").path("default").path("name").asText(), canonical,
+                    "Child containers must join the same declared Compose network: " + template.getKey());
             assertEquals(canonical, env.path(template.getValue().envVar("SERVICES_DOCKER_NETWORK")).asText());
         }
     }
