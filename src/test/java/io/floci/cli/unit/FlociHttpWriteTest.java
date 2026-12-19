@@ -7,6 +7,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.time.Duration;
@@ -21,9 +22,12 @@ class FlociHttpWriteTest {
     private HttpServer server;
     private final CountDownLatch headersSent = new CountDownLatch(1);
     private final CountDownLatch releaseBody = new CountDownLatch(1);
+    private final CountDownLatch observeCancellation = new CountDownLatch(1);
+    private final CountDownLatch connectionClosed = new CountDownLatch(1);
 
     @AfterEach
     void stop() {
+        observeCancellation.countDown();
         releaseBody.countDown();
         if (server != null) server.stop(0);
     }
@@ -37,15 +41,35 @@ class FlociHttpWriteTest {
             exchange.getResponseBody().flush();
             headersSent.countDown();
             try {
-                releaseBody.await(45, TimeUnit.SECONDS);
+                observeCancellation.await(45, TimeUnit.SECONDS);
+                // Before cleanup releases the body, a cancelled HTTP/1.1 exchange has closed
+                // its connection. An uncancelled request keeps consuming these chunks.
+                byte[] chunk = new byte[1024];
+                for (int i = 0; i < 1024; i++) {
+                    exchange.getResponseBody().write(chunk);
+                    exchange.getResponseBody().flush();
+                }
+            } catch (IOException e) {
+                connectionClosed.countDown();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
+                try {
+                    releaseBody.await(45, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
                 exchange.close();
             }
         });
         server.start();
         return new FlociHttpClient("http://127.0.0.1:" + server.getAddress().getPort());
+    }
+
+    private void assertRequestWasCancelled() throws Exception {
+        observeCancellation.countDown();
+        assertTrue(connectionClosed.await(3, TimeUnit.SECONDS),
+                "the server must observe cancellation before cleanup releases the response body");
     }
 
     private void write(FlociHttpClient client, String method) throws FlociException {
@@ -66,6 +90,7 @@ class FlociHttpWriteTest {
         assertTrue(elapsedMs >= expectedSeconds * 1000L - 1000, "deadline was not shortened: " + elapsedMs);
         assertTrue(failure.getMessage().contains("No complete response"), failure.getMessage());
         assertTrue(failure.getMessage().contains(expectedSeconds * 1000 + " ms"), failure.getMessage());
+        assertRequestWasCancelled();
     }
 
     @ParameterizedTest
@@ -91,6 +116,7 @@ class FlociHttpWriteTest {
             assertInstanceOf(FlociException.class, failure.get());
             assertTrue(failure.get().getMessage().contains("Request interrupted"));
             assertTrue(interrupted.get());
+            assertRequestWasCancelled();
         } finally {
             releaseBody.countDown();
             worker.interrupt();
