@@ -861,7 +861,7 @@ its image; a file with a single service is checked whatever its image is):
 | The emulator port is mapped over TCP (`"4566:4566"`, `"5566:4566"`, `"127.0.0.1:5566:4566"`, a range, or the long form; any host port works) | error |
 | A socket is mounted at `/var/run/docker.sock` in the container (the host side may be any socket) | error where the product needs it, otherwise a warning |
 | The data mount is not bound to a file, and is writable when disk-backed storage is enabled | error |
-| Disk-backed storage (`persistent`, `hybrid`, `wal`, including explicit service overrides) has a data mount; a memory-only mount does not persist changes | warning |
+| Disk-backed storage (`persistent`, `hybrid`, `wal`, including explicit service overrides on AWS/Azure/OCI) has a data mount; a volume alone does not persist memory-backed stores | warning |
 | The image tag is not older than the oldest version this CLI supports (AWS tree) | warning |
 
 It exits 1 when there is an error and 0 otherwise. `-o json` and `-o yaml` print

@@ -380,6 +380,59 @@ class ConfigValidateTest {
         assertEquals(List.of(), r.warnings());
     }
 
+    @Test
+    void explicitMemoryWithAnEnvFileStillWarnsAboutMemoryBackedStores() throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - state:/app/data\n    env_file: .env\n"
+                + "    environment: {FLOCI_STORAGE_MODE: memory, FLOCI_STORAGE_PERSISTENT_PATH: /app/data}\n"));
+        assertEquals(1, r.warnings().size());
+        assertTrue(r.warnings().getFirst().contains("memory-backed"));
+        assertTrue(r.warnings().getFirst().contains("Per-service settings"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"persistent", "hybrid", "wal"})
+    void anEmptyEnvFileListCannotHideAMissingMount(String mode) throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "    env_file: []\n"
+                + "    environment: {FLOCI_STORAGE_MODE: " + mode + "}\n"));
+        assertEquals(1, r.warnings().size());
+        assertTrue(r.warnings().getFirst().contains("nothing is mounted"));
+    }
+
+    @Test
+    void anUnresolvedChildMountDefersTheParentReadOnlyJudgment() throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - parent:/state:ro\n      - child:${DATA_TARGET}\n"
+                + "    environment: {FLOCI_STORAGE_MODE: wal, FLOCI_STORAGE_PERSISTENT_PATH: /state/data}\n"));
+        assertTrue(r.valid(), r.errors().toString());
+        assertEquals(List.of(), r.warnings());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"      - {type: tmpfs, target: /state}\n", "    tmpfs: /state\n", "    tmpfs: [/state]\n"})
+    void tmpfsCannotSatisfyDurableStorage(String temporaryMount) throws Exception {
+        ComposeCheck.Report r = aws(service("4566", temporaryMount
+                + "    environment: {FLOCI_STORAGE_MODE: wal, FLOCI_STORAGE_PERSISTENT_PATH: /state/data}\n"));
+        assertEquals(1, r.warnings().size());
+        assertTrue(r.warnings().getFirst().contains("temporary tmpfs"), r.warnings().toString());
+    }
+
+    @Test
+    void aChildTmpfsShadowsADurableParent() throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - durable:/state\n"
+                + "    tmpfs: [/state/data]\n"
+                + "    environment: {FLOCI_STORAGE_MODE: wal, FLOCI_STORAGE_PERSISTENT_PATH: /state/data}\n"));
+        assertTrue(r.warnings().getFirst().contains("temporary tmpfs"));
+    }
+
+    @Test
+    void aParentBindChecksTheMappedDataDirectory() throws Exception {
+        Files.createDirectories(tempDir.resolve("state"));
+        Files.writeString(tempDir.resolve("state/data"), "not a directory");
+        ComposeCheck.Report r = aws(service("4566", "      - ./state:/app\n"
+                + "    environment: {FLOCI_STORAGE_MODE: wal}\n"));
+        assertFalse(r.valid());
+        assertTrue(r.errors().getFirst().contains(tempDir.resolve("state/data").toString()), r.errors().toString());
+    }
+
     // ---- image ---------------------------------------------------------------------------------
 
     @Test
