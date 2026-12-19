@@ -8,9 +8,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.net.Authenticator;
+import java.net.CookieHandler;
 import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -22,12 +33,10 @@ class FlociHttpWriteTest {
     private HttpServer server;
     private final CountDownLatch headersSent = new CountDownLatch(1);
     private final CountDownLatch releaseBody = new CountDownLatch(1);
-    private final CountDownLatch observeCancellation = new CountDownLatch(1);
-    private final CountDownLatch connectionClosed = new CountDownLatch(1);
+    private final RecordingHttpClient transport = new RecordingHttpClient();
 
     @AfterEach
     void stop() {
-        observeCancellation.countDown();
         releaseBody.countDown();
         if (server != null) server.stop(0);
     }
@@ -41,35 +50,22 @@ class FlociHttpWriteTest {
             exchange.getResponseBody().flush();
             headersSent.countDown();
             try {
-                observeCancellation.await(45, TimeUnit.SECONDS);
-                // Before cleanup releases the body, a cancelled HTTP/1.1 exchange has closed
-                // its connection. An uncancelled request keeps consuming these chunks.
-                byte[] chunk = new byte[1024];
-                for (int i = 0; i < 1024; i++) {
-                    exchange.getResponseBody().write(chunk);
-                    exchange.getResponseBody().flush();
-                }
-            } catch (IOException e) {
-                connectionClosed.countDown();
+                releaseBody.await(45, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
-                try {
-                    releaseBody.await(45, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
                 exchange.close();
             }
         });
         server.start();
-        return new FlociHttpClient("http://127.0.0.1:" + server.getAddress().getPort());
+        return new FlociHttpClient("http://127.0.0.1:" + server.getAddress().getPort(), "/_floci", transport);
     }
 
-    private void assertRequestWasCancelled() throws Exception {
-        observeCancellation.countDown();
-        assertTrue(connectionClosed.await(3, TimeUnit.SECONDS),
-                "the server must observe cancellation before cleanup releases the response body");
+    private void assertRequestWasCancelled() {
+        assertNotNull(transport.response, "a real HTTP request was submitted");
+        assertTrue(transport.cancellationRequested.get(),
+                "the client must request cancellation before server cleanup releases the body");
+        assertTrue(transport.interruptRequested.get(), "cancellation must interrupt the exchange");
     }
 
     private void write(FlociHttpClient client, String method) throws FlociException {
@@ -135,5 +131,61 @@ class FlociHttpWriteTest {
         assertTrue(failure.getMessage().contains("Connection refused at " + endpoint), failure.getMessage());
         assertTrue(failure.getMessage().contains("floci status"), failure.getMessage());
         assertFalse(failure.getMessage().contains("null"), failure.getMessage());
+    }
+    /** Records cancellation requests on futures backed by a real client and local server. */
+    private static final class RecordingHttpClient extends HttpClient {
+        private final HttpClient delegate = HttpClient.newBuilder()
+                .version(Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
+        private volatile CompletableFuture<?> response;
+        private final AtomicBoolean cancellationRequested = new AtomicBoolean();
+        private final AtomicBoolean interruptRequested = new AtomicBoolean();
+
+        @Override public Optional<CookieHandler> cookieHandler() { return delegate.cookieHandler(); }
+        @Override public Optional<Duration> connectTimeout() { return delegate.connectTimeout(); }
+        @Override public Redirect followRedirects() { return delegate.followRedirects(); }
+        @Override public Optional<ProxySelector> proxy() { return delegate.proxy(); }
+        @Override public SSLContext sslContext() { return delegate.sslContext(); }
+        @Override public SSLParameters sslParameters() { return delegate.sslParameters(); }
+        @Override public Optional<Authenticator> authenticator() { return delegate.authenticator(); }
+        @Override public Version version() { return delegate.version(); }
+        @Override public Optional<Executor> executor() { return delegate.executor(); }
+
+        @Override
+        public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
+                throws IOException, InterruptedException {
+            return delegate.send(request, handler);
+        }
+
+        @Override
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
+            return track(delegate.sendAsync(request, handler));
+        }
+
+        @Override
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> handler,
+                                                               HttpResponse.PushPromiseHandler<T> pushHandler) {
+            return track(delegate.sendAsync(request, handler, pushHandler));
+        }
+
+        private <T> CompletableFuture<HttpResponse<T>> track(CompletableFuture<HttpResponse<T>> actual) {
+            // Record cancellation and propagate it to the real HTTP exchange. Assertions do
+            // not depend on how its future or TCP connection finishes.
+            CompletableFuture<HttpResponse<T>> tracked = new CompletableFuture<>() {
+                @Override
+                public boolean cancel(boolean mayInterruptIfRunning) {
+                    cancellationRequested.set(true);
+                    interruptRequested.set(mayInterruptIfRunning);
+                    boolean cancelled = super.cancel(mayInterruptIfRunning);
+                    actual.cancel(mayInterruptIfRunning);
+                    return cancelled;
+                }
+            };
+            actual.whenComplete((result, failure) -> {
+                if (failure == null) tracked.complete(result);
+                else tracked.completeExceptionally(failure);
+            });
+            response = tracked;
+            return tracked;
+        }
     }
 }

@@ -73,7 +73,21 @@ public class FlociHttpClient {
         this(endpoint, product.controlPrefix(), product.commandPrefix(), product);
     }
 
+    /** Injects an HTTP transport while retaining the explicit control-prefix behavior. */
+    public FlociHttpClient(String endpoint, String controlPrefix, HttpClient http) {
+        this(endpoint, controlPrefix, "floci", null, http);
+    }
+
     private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix, ProductProfile product) {
+        // HTTP/1.1: the emulators speak it, and the default (HTTP/2) first tries an h2c upgrade on
+        // every plain-http request. Redirects are not followed; see checkStatus.
+        this(endpoint, controlPrefix, commandPrefix, product, HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(5))
+                .build());
+    }
+
+    private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix, ProductProfile product, HttpClient http) {
         this.commandPrefix = commandPrefix;
         this.product = product;
         // Request paths go before an endpoint's query: http://h:1/?x=1 + /health is http://h:1/health?x=1.
@@ -85,12 +99,7 @@ public class FlociHttpClient {
         base = query >= 0 ? base.substring(0, query) : base;
         this.endpoint = base.replaceAll("/+$", "");
         this.controlPrefix = trimSlash(controlPrefix);
-        // HTTP/1.1: the emulators speak it, and the default (HTTP/2) first tries an h2c upgrade on
-        // every plain-http request. Redirects are not followed; see checkStatus.
-        this.http = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(5))
-                .build();
+        this.http = http;
     }
 
     private static String trimSlash(String prefix) {
