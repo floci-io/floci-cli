@@ -8,5 +8,7 @@
   "signoff": "Hector Ventura <hectorvent@gmail.com>",
   "packages": {
     ".": {}
-  }
+  },
+  "draft": true,
+  "force-tag-creation": true
 }

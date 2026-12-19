@@ -1,7 +1,7 @@
 name: Release
 
 # Called by release-please.yml (the publish job) with the release tag, after release-please has
-# tagged the release and created the GitHub Release; also reached through its workflow_dispatch
+# tagged the release and created a draft GitHub Release; also reached through its workflow_dispatch
 # `tag` input to re-publish an existing tag. Builds native binaries for 5 platform targets from
 # the tag, runs each one (.github/scripts/smoke.sh) and attaches them, the jar and sha256sums.txt
 # to that release. A binary that does not start fails its job before anything is uploaded.
@@ -188,7 +188,7 @@ jobs:
           path: target/floci.jar
 
   release:
-    name: Attach assets to the GitHub Release
+    name: Upload assets and publish the GitHub Release
     needs: [build-linux-amd64, build-linux-arm64, build-darwin-amd64, build-darwin-arm64, build-windows-amd64, build-jar]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -197,12 +197,6 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
 
-      - name: Extract version
-        id: version
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: echo "version=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
-
       - uses: actions/download-artifact@v4
         with:
           path: dist/
@@ -210,7 +204,7 @@ jobs:
       - name: Generate checksums
         run: |
           cd dist
-          find . -type f \( -name "floci-*" \) | sort | xargs sha256sum > sha256sums.txt
+          find . -type f \( -name "floci-*" -o -name "floci.jar" \) | sort | xargs sha256sum > sha256sums.txt
           cat sha256sums.txt
 
       - name: Report binary sizes
@@ -223,19 +217,9 @@ jobs:
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          # Attach to the release release-please created; with no body input the action keeps
-          # release-please's notes and only sets the name and uploads the files.
-          tag_name: ${{ inputs.tag }}
-          name: "floci ${{ steps.version.outputs.version }}"
-          files: |
-            dist/floci-linux-amd64/floci-linux-amd64
-            dist/floci-linux-arm64/floci-linux-arm64
-            dist/floci-darwin-amd64/floci-darwin-amd64
-            dist/floci-darwin-arm64/floci-darwin-arm64
-            dist/floci-windows-amd64/floci-windows-amd64.exe
-            dist/floci-jar/floci.jar
-            dist/sha256sums.txt
-
+      - name: Upload assets and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: bash .github/scripts/publish-release.sh "$INPUT_TAG" dist
