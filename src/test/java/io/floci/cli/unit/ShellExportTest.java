@@ -18,7 +18,7 @@ class ShellExportTest {
     @Test
     void semicolonSeparatedAzureConnectionStringStaysOneAssignment() {
         String conn = "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;"
-                + "AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMh0==;"
+                + "AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;"
                 + "BlobEndpoint=http://localhost.floci.io:4577/devstoreaccount1;";
         assertEquals("export AZURE_STORAGE_CONNECTION_STRING='" + conn + "'",
                 ShellExport.formatExport("bash", "AZURE_STORAGE_CONNECTION_STRING", conn));

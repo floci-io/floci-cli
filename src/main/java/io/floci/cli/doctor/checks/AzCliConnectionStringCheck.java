@@ -57,7 +57,7 @@ public class AzCliConnectionStringCheck implements Check {
         String base = "http://" + host + ":" + port + "/" + account;
         return "DefaultEndpointsProtocol=http" +
                 ";AccountName=" + account +
-                ";AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMh0==" +
+                ";AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==" +
                 ";BlobEndpoint=" + base +
                 ";QueueEndpoint=" + base + "-queue" +
                 ";TableEndpoint=" + base + "-table;";
