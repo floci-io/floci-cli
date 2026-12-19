@@ -22,6 +22,8 @@ services:
       # of other emulator instances on the same Docker host.
       FLOCI_DOCKER_RESOURCE_NAMESPACE: myapp
       # Lets the app reach child containers (RDS, ElastiCache, ...) by name.
+      FLOCI_DOCKER_NETWORK: myapp-net
+      # Compatibility with images predating the shared configuration keys.
       FLOCI_SERVICES_DOCKER_NETWORK: myapp-net
       # Keep state in the volume below. Remove both to start empty every time.
       FLOCI_STORAGE_MODE: persistent
