@@ -158,7 +158,7 @@ not on a fixed train.
 
 Releases are made with [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`). On every push to `main` it keeps one release PR open, titled `chore(main): release X.Y.Z`, which bumps `<version>` in `pom.xml` and adds the `CHANGELOG.md` entry for the Conventional Commits since the last release. To release, review that PR (the version and notes can be edited there) and merge it.
 
-Merging the release PR tags the release (plain `X.Y.Z`, no `v`) and creates the GitHub Release. The same workflow then builds native binaries for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64 plus the fat JAR (`release.yml`), smoke-tests each binary and attaches them with `sha256sums.txt` to the release, opens the formula bump PR against the Homebrew tap (`homebrew-bump.yml`), and runs CodeQL and Trivy against the tag.
+Merging the release PR tags the release (plain `X.Y.Z`, no `v`) and creates a draft GitHub Release. The same workflow then builds native binaries for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64 plus the fat JAR (`release.yml`), smoke-tests each binary and attaches them with `sha256sums.txt` to the draft, and publishes it only after every expected asset is uploaded. Until then, `releases/latest` keeps pointing at the previous published release. It then opens the formula bump PR against the Homebrew tap (`homebrew-bump.yml`), and runs CodeQL and Trivy against the tag.
 
 If a publish step fails, re-run it without cutting a new version: Actions → Release Please → Run workflow, with `tag` set to the existing tag (e.g. `0.5.0`).
 
