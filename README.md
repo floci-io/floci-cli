@@ -512,12 +512,12 @@ labeling off for the Floci container instead:
 floci start --security-opt label=disable
 ```
 
-`--security-opt` is passed to `docker run` unchanged and can be repeated. Without `--profile`,
-`floci restart` passes back the options `docker inspect` reports for the running container. With
-`--profile` it starts from the profile, which has no key for them: run
-`floci <product> stop --profile <name> --remove`, then
-`floci <product> start --profile <name> --security-opt ...`, where `<product>` is the profile's
-`aws`, `gcp`, `az` or `oci`.
+`--security-opt` is passed to `docker run` unchanged and can be repeated. `floci restart`
+passes back the security options `docker inspect` reports for the running container, including
+when `--profile` is used. The profile still controls its other settings; security options are
+retained because profiles cannot specify them. An inspected inline seccomp profile cannot be
+reused as a file path: restart stops before removing the container and explains how to provide
+the original seccomp file to `start`.
 
 ### `floci stop` / `floci gcp stop` / `floci az stop` / `floci oci stop`
 

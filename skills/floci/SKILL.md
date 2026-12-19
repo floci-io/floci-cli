@@ -169,9 +169,10 @@ One-time per instance, before using the native CLI:
 ### Starting again
 
 Both `start` on a stopped container and `restart` remove the container and create a new one.
-`restart` keeps the settings (port, image, services, persist dir, namespace, bind address) but
+`restart` keeps the settings (port, image, services, persist dir, namespace, bind address, security options) but
 not in-memory state, and on Azure the new container has a new certificate, so `floci az setup`
-must be run again. `start` on a running container fails; on a stopped one it uses only its own
+must be run again. With `--profile`, the profile supplies its settings while the running
+container still supplies security options, which profiles cannot specify. `start` on a running container fails; on a stopped one it uses only its own
 flags and profile, so a bind address meant to last belongs in the profile. If restart fails
 after removal, follow stderr: a start command that retries with the same settings, or `logs`
 and `wait` when the new container is up but not ready. Neither restores in-memory state.
