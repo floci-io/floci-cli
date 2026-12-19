@@ -151,6 +151,10 @@ To make sure every contribution gets a thorough, high-quality review in a reason
 
 Once your current pull requests are reviewed, merged, or closed, you are welcome to open new ones!
 
+Documentation-only changes to the skill, plugin manifests, generated help or README run the
+Documentation contracts workflow. It checks skill commands, help snapshots and the README exit-code
+table with a JVM test job; native builds remain in the main CI workflow.
+
 ## Release Process (maintainers)
 
 Releases are cut when there is something worth shipping. Unlike the emulators, floci-cli is
