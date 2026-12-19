@@ -92,7 +92,7 @@ mvn test -Pintegration -Dtest=ControlPlaneImageIntegrationTest -Dfloci.test.imag
 ```
 
 The integration workflow runs both sets alongside the existing lifecycle suite. Update the
-pins deliberately and keep at least one pre-contract image per product until its fallback is retired.
+multi-architecture digest pins deliberately and keep at least one pre-contract image per product until its fallback is retired.
 
 ## Scope
 

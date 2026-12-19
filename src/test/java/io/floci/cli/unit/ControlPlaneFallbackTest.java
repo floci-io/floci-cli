@@ -32,6 +32,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +54,9 @@ class ControlPlaneFallbackTest {
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final List<String> acceptHeaders = new CopyOnWriteArrayList<>();
     private final Map<String, Long> delaysMillis = new ConcurrentHashMap<>();
+    private final CountDownLatch headersSent = new CountDownLatch(1);
+    private final CountDownLatch releaseBody = new CountDownLatch(1);
+    private String stalledPath;
 
     @BeforeEach
     void start() throws Exception {
@@ -61,6 +66,20 @@ class ControlPlaneFallbackTest {
             String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
             requests.add(key);
             Answer answer = routes.getOrDefault(key, new Answer(404, ""));
+            if (key.equals(stalledPath)) {
+                exchange.sendResponseHeaders(200, 0);
+                exchange.getResponseBody().write('B');
+                exchange.getResponseBody().flush();
+                headersSent.countDown();
+                try {
+                    releaseBody.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    exchange.close();
+                }
+                return;
+            }
             Long delay = delaysMillis.get(key);
             if (delay != null) {
                 try {
@@ -89,6 +108,7 @@ class ControlPlaneFallbackTest {
 
     @AfterEach
     void stop() {
+        releaseBody.countDown();
         server.stop(0);
         executor.shutdownNow();
     }
@@ -168,6 +188,22 @@ class ControlPlaneFallbackTest {
         route("GET /_floci/tls-cert", 404, "{\"tlsEnabled\":false,\"message\":\"TLS is not enabled\"}");
         assertThrows(TlsUnavailableException.class, () -> client(ProductProfile.AWS).tlsCert());
         assertEquals(List.of("GET /_floci/tls-cert"), requests);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/_floci/tls-cert", "/_floci/ca.pem"})
+    void aStalledCertificateBodyCannotOutliveTheSharedDeadline(String path) {
+        stalledPath = "GET " + path;
+        route("GET /_floci/tls-cert", 404, "not found");
+        long started = System.nanoTime();
+        FlociException failure = assertTimeoutPreemptively(Duration.ofSeconds(13),
+                () -> assertThrows(FlociException.class, () -> client(ProductProfile.AWS).tlsCert()));
+        long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertEquals(0, headersSent.getCount(), "the body stalled after headers arrived");
+        assertTrue(elapsed >= 9000, "the full deadline was available: " + elapsed);
+        assertTrue(failure.getMessage().contains("No complete response"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("10000 ms"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(path), failure.getMessage());
     }
 
     // ---- gcp and oci: a 404 on /_floci/health is a pre-contract image ----------------------

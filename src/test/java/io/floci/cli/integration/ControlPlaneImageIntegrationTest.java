@@ -1,6 +1,7 @@
 package io.floci.cli.integration;
 
 import io.floci.cli.ProductProfile;
+import io.floci.cli.commands.az.AzSetupCommand;
 import io.floci.cli.http.FlociException;
 import io.floci.cli.http.FlociHttpClient;
 import io.floci.cli.http.TlsUnavailableException;
@@ -81,7 +82,8 @@ class ControlPlaneImageIntegrationTest {
                 // Older OCI did not expose its CA at a control endpoint.
                 assertThrows(TlsUnavailableException.class, client::tlsCert);
             } else {
-                assertTrue(client.tlsCert().contains("BEGIN CERTIFICATE"), image.reference());
+                assertTrue(AzSetupCommand.fetchWithRetry(ignored -> client.tlsCert(), "", 10,
+                        Duration.ofMillis(500)).contains("BEGIN CERTIFICATE"), image.reference());
             }
             if (image.legacy()) assertTrue(client.usedLegacyFallback(), image.reference());
             if (!image.legacy()) assertFalse(client.usedLegacyFallback(), image.reference());

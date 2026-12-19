@@ -328,13 +328,13 @@ public class FlociHttpClient {
         Duration total = Duration.ofSeconds(10);
         long deadline = deadlineIn(total);
         try {
-            HttpResponse<String> resp = certificateResponse(path, total);
+            HttpResponse<String> resp = certificateResponse(path, total, total);
             // Before the shared contract, AWS exposed only ca.pem. An explicit TLS-off
             // answer already speaks the contract and must not trigger this compatibility request.
             if (resp.statusCode() == 404 && product != null && "aws".equals(product.name())
                     && !legacyCertificate && !lenientJson(resp.body()).has("tlsEnabled")) {
                 String fallback = controlPrefix + "/ca.pem";
-                HttpResponse<String> certificate = certificateResponse(fallback, remaining(deadline, fallback, total));
+                HttpResponse<String> certificate = certificateResponse(fallback, remaining(deadline, fallback, total), total);
                 if (certificate.statusCode() != 404) {
                     path = fallback;
                     resp = certificate;
@@ -366,9 +366,9 @@ public class FlociHttpClient {
     }
 
     /** Certificate endpoints serve PEM, so the JSON request helper's Accept header is inappropriate. */
-    private HttpResponse<String> certificateResponse(String path, Duration timeout) throws Exception {
+    private HttpResponse<String> certificateResponse(String path, Duration timeout, Duration total) throws Exception {
         HttpRequest request = HttpRequest.newBuilder().uri(url(path)).timeout(timeout).GET().build();
-        return http.send(request, HttpResponse.BodyHandlers.ofString());
+        return exchange(request, HttpResponse.BodyHandlers.ofString(), path, timeout, total);
     }
 
     /**
