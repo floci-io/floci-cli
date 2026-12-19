@@ -247,7 +247,45 @@ class RestartCommandTest {
 
         assertTrue(args.contains("15000:4566"), args.toString());
         assertFalse(args.contains("/data/x:/app/data"), args.toString());
-        assertFalse(args.contains("--security-opt"), args.toString());
+        assertEquals("label=disable", args.get(args.indexOf("--security-opt") + 1), args.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"aws", "gcp", "az", "oci"})
+    void aProfileKeepsSecurityOptionsEvenWhenItOverridesTheBind(String tree) throws Exception {
+        ProductProfile product = switch (tree) {
+            case "gcp" -> ProductProfile.GCP;
+            case "az" -> ProductProfile.AZ;
+            case "oci" -> ProductProfile.OCI;
+            default -> ProductProfile.AWS;
+        };
+        writeProfile("secured", "bind: 127.0.0.2\nport: 15000\n");
+        var running = new DockerClient.RunSettings(product.image(), product.defaultPort(), "/old-data",
+                Map.of(), List.of("label=disable", "no-new-privileges"), "127.0.0.1");
+
+        List<String> args = restartWith(product, running, "--profile", "secured")
+                .buildStartCommand().dockerRunArgs(SOCKET);
+
+        assertEquals("127.0.0.2:15000:" + product.defaultPort(), args.get(args.indexOf("-p") + 1));
+        assertEquals(2, args.stream().filter("--security-opt"::equals).count());
+        assertTrue(args.containsAll(List.of("label=disable", "no-new-privileges")), args.toString());
+        assertFalse(args.contains("/old-data:/app/data"), "profile still decides persistence");
+    }
+
+    @Test
+    void inlineSeccompWithAProfileFailsBeforeStoppingAnything() throws Exception {
+        writeProfile("secured", "bind: 127.0.0.2\n");
+        DockerClient docker = new DockerClient() {
+            @Override
+            public Optional<RunSettings> inspectRunSettings(String name, int containerPort) {
+                return Optional.of(new RunSettings("floci/floci:latest", 4566, null, Map.of(),
+                        List.of("seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"), "127.0.0.1"));
+            }
+        };
+        List<String> ran = new ArrayList<>();
+        Ran result = run(recordingRestart(docker, ran, "--profile", "secured"));
+        assertEquals(2, result.exit());
+        assertEquals(List.of(), ran, "validation must happen before the stop");
     }
 
     /** Without one, a restart would quietly publish a loopback-only instance on every interface. */

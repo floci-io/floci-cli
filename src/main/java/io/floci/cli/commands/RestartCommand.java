@@ -141,10 +141,14 @@ public class RestartCommand implements Callable<Integer> {
         start.detach = false;
         if (global.profile == null) {
             carryOver(start);
-        } else if (start.bind == null) {
-            // A profile that names no address keeps the one start recorded on the container: every
-            // interface would widen a loopback-only instance without a word.
-            docker.inspectRunSettings(global.container, profile.defaultPort()).ifPresent(run -> start.bind = run.bind());
+        } else {
+            // Profiles cannot specify security options, so keep the running instance's options.
+            // A profile that names no address also keeps the recorded bind address rather than
+            // silently publishing a loopback-only instance on every interface.
+            docker.inspectRunSettings(global.container, profile.defaultPort()).ifPresent(run -> {
+                if (start.bind == null) start.bind = run.bind();
+                start.securityOpts = run.securityOpts();
+            });
         }
         return start;
     }
