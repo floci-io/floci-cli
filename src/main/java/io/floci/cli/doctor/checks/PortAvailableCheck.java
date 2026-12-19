@@ -13,6 +13,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
 
 public class PortAvailableCheck implements Check {
@@ -54,7 +55,7 @@ public class PortAvailableCheck implements Check {
         int port = extractPort(endpoint, defaultPort);
         // If a Floci container is already listening on the port, that's fine
         try {
-            var info = docker.inspectContainer(container);
+            Optional<DockerClient.ContainerInfo> info = docker.inspectContainer(container);
             if (info.isPresent() && "running".equals(info.get().state())) {
                 return CheckResult.ok("port.available", "Port " + port + " in use by container '" + container + "' (expected)");
             }

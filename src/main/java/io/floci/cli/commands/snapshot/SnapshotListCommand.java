@@ -1,5 +1,6 @@
 package io.floci.cli.commands.snapshot;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
 import io.floci.cli.docker.DockerClient;
@@ -41,7 +42,7 @@ public class SnapshotListCommand implements Callable<Integer> {
         String effectiveEndpoint = global.resolvedEndpoint(new DockerClient());
         FlociHttpClient client = new FlociHttpClient(effectiveEndpoint, profile);
         try {
-            var node = client.listSnapshots();
+            JsonNode node = client.listSnapshots();
             if (printer.format() != OutputFormat.text) {
                 printer.structured(node);
                 return 0;

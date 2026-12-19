@@ -8,6 +8,7 @@ import io.floci.cli.http.EmulatorDownException;
 import io.floci.cli.http.EmulatorUnavailableException;
 import io.floci.cli.http.FlociException;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.FlociHttpClient.HealthInfo;
 import io.floci.cli.http.WrongEmulatorException;
 import io.floci.cli.output.Ansi;
 import io.floci.cli.output.Glyphs;
@@ -58,7 +59,7 @@ public class ServicesCommand implements Callable<Integer> {
 
         List<String> services;
         try {
-            var health = client.health();
+            HealthInfo health = client.health();
             services = Arrays.asList(health.services());
         } catch (WrongEmulatorException e) {
             printer.error(e.getMessage());

@@ -11,6 +11,7 @@ import picocli.CommandLine.*;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
@@ -62,7 +63,7 @@ public class StopCommand implements Callable<Integer> {
         Consumer<String> progress = structured ? line -> { } : printer::println;
 
         try {
-            var info = docker.inspectContainer(global.container);
+            Optional<DockerClient.ContainerInfo> info = docker.inspectContainer(global.container);
             if (info.isEmpty()) {
                 printer.error("Container '" + global.container + "' not found.\nRun '" + profile.commandPrefix() + " start" + global.instanceSelector() + "' to launch one.");
                 return 1;

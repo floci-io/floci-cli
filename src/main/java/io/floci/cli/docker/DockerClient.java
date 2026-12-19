@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -162,7 +163,7 @@ public class DockerClient {
      */
     public static String publishedPorts(JsonNode ports) {
         StringBuilder published = new StringBuilder();
-        for (var port : ports.properties()) {
+        for (Entry<String, JsonNode> port : ports.properties()) {
             JsonNode bindings = port.getValue();
             if (!bindings.isArray() || bindings.isEmpty()) continue;
             String hostPort = bindings.get(0).path("HostPort").asText("");
@@ -341,12 +342,12 @@ public class DockerClient {
             Process started = runProcess(cmd);
             proc = started;
             Thread out = new Thread(() -> {
-                try (var reader = new BufferedReader(new InputStreamReader(started.getInputStream()))) {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(started.getInputStream()))) {
                     reader.lines().forEach(stdout::println);
                 } catch (IOException ignored) {}
             });
             Thread err = new Thread(() -> {
-                try (var reader = new BufferedReader(new InputStreamReader(started.getErrorStream()))) {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(started.getErrorStream()))) {
                     reader.lines().forEach(System.err::println);
                 } catch (IOException ignored) {}
             });

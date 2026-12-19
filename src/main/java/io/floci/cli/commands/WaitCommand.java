@@ -4,18 +4,18 @@ import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.FlociHttpClient.HealthInfo;
 import io.floci.cli.http.WrongEmulatorException;
-import io.floci.cli.util.Durations;
 import io.floci.cli.output.Ansi;
 import io.floci.cli.output.OutputFormat;
 import io.floci.cli.output.Printer;
-
-import java.util.Map;
+import io.floci.cli.util.Durations;
 import picocli.CommandLine.*;
 
 import java.io.Console;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -193,7 +193,7 @@ public class WaitCommand implements Callable<Integer> {
 
     private boolean isReady(FlociHttpClient client, String requiredService, Duration timeout) throws WrongEmulatorException {
         try {
-            var health = client.health(timeout);
+            HealthInfo health = client.health(timeout);
             if (requiredService == null) return true;
             if (health.services().length > 0) answeredWithServices = true;
             for (String s : health.services()) {

@@ -1,5 +1,6 @@
 package io.floci.cli.unit;
 
+import com.sun.net.httpserver.HttpServer;
 import io.floci.cli.FlociCli;
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
@@ -14,13 +15,13 @@ import io.floci.cli.docker.DockerClient;
 import io.floci.cli.docker.DockerException;
 import io.floci.cli.doctor.Check;
 import io.floci.cli.doctor.checks.EndpointReachableCheck;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import picocli.CommandLine;
+import picocli.CommandLine.ParseResult;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -53,7 +54,7 @@ class MissingInstanceEndpointTest {
         Files.writeString(temp.resolve("other.yaml"), "container: other\nport: 14500\nendpoint: "
                 + product.defaultEndpoint() + "\n");
         List<String> args = new ArrayList<>(List.of(product.name().toLowerCase(), "env", "--profile", "other"));
-        var parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs(args.toArray(String[]::new));
+        ParseResult parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs(args.toArray(String[]::new));
         while (parsed.hasSubcommand()) parsed = parsed.subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
         List<String> warnings = new ArrayList<>();
@@ -69,7 +70,7 @@ class MissingInstanceEndpointTest {
         assertEquals(0, new CommandLine(new ConfigProfileCommand(product, store))
                 .execute("create", "other", "--container", "other", "--port", "14500"));
         assertEquals(product.defaultEndpoint(), store.get("other").orElseThrow().endpoint);
-        var parsed = FlociCli.buildCommandLine(store).parseArgs(product.name().toLowerCase(), "env", "--profile", "other");
+        ParseResult parsed = FlociCli.buildCommandLine(store).parseArgs(product.name().toLowerCase(), "env", "--profile", "other");
         while (parsed.hasSubcommand()) parsed = parsed.subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
         assertEquals("http://localhost:14500", global.endpoint);
@@ -83,7 +84,7 @@ class MissingInstanceEndpointTest {
 
     @Test
     void aTypedEndpointBeatsARunningContainersPublishedPort() throws Exception {
-        var parsed = FlociCli.buildCommandLine(new ProfileStore(temp))
+        ParseResult parsed = FlociCli.buildCommandLine(new ProfileStore(temp))
                 .parseArgs("env", "--container", "other", "--endpoint", "http://localhost:9999").subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
         assertEquals("http://localhost:9999", global.resolvedEndpoint(running));
@@ -117,7 +118,7 @@ class MissingInstanceEndpointTest {
 
     private GlobalOptions parsedEnv(ProductProfile product, String yaml) throws Exception {
         Files.writeString(temp.resolve("other.yaml"), yaml);
-        var parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs(product.name().toLowerCase(), "env", "--profile", "other");
+        ParseResult parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs(product.name().toLowerCase(), "env", "--profile", "other");
         while (parsed.hasSubcommand()) parsed = parsed.subcommand();
         return (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
     }
@@ -148,7 +149,7 @@ class MissingInstanceEndpointTest {
     @ValueSource(strings = {"http://remote:9000", "http://floci_aws:9000"})
     void aProfileEndpointOnAnotherHostBeatsALocalContainer(String endpoint) throws Exception {
         Files.writeString(temp.resolve("other.yaml"), "container: other\nendpoint: " + endpoint + "\n");
-        var parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs("env", "--profile", "other").subcommand();
+        ParseResult parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs("env", "--profile", "other").subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
         assertEquals(endpoint, global.resolvedEndpoint(running));
     }
@@ -156,14 +157,14 @@ class MissingInstanceEndpointTest {
     @Test
     void aRunningContainerCorrectsALoopbackProfileEndpoint() throws Exception {
         Files.writeString(temp.resolve("other.yaml"), "container: other\nport: 14500\n");
-        var parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs("env", "--profile", "other").subcommand();
+        ParseResult parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs("env", "--profile", "other").subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
         assertEquals("http://localhost:16000", global.resolvedEndpoint(running));
     }
 
     @Test
     void aTypedEndpointDoesNotWarnAboutALocalContainer() throws Exception {
-        var parsed = FlociCli.buildCommandLine(new ProfileStore(temp))
+        ParseResult parsed = FlociCli.buildCommandLine(new ProfileStore(temp))
                 .parseArgs("env", "--container", "other", "--endpoint", "http://remote:4566").subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
         List<String> warnings = new ArrayList<>();
@@ -181,7 +182,7 @@ class MissingInstanceEndpointTest {
         assertTrue(warnings.getFirst().contains("Run '" + product.explicitCommandPrefix() + " start' before"), warnings.toString());
 
         global.container = "missing-other";
-        var error = assertThrows(IllegalStateException.class, () -> global.resolvedEndpoint(missing));
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> global.resolvedEndpoint(missing));
         assertTrue(error.getMessage().contains("Run '" + product.explicitCommandPrefix() + " start --container missing-other'"), error.getMessage());
     }
 
@@ -194,7 +195,7 @@ class MissingInstanceEndpointTest {
         };
         GlobalOptions global = new GlobalOptions(ProductProfile.AWS, key -> null);
         global.container = "missing-other";
-        var error = assertThrows(IllegalStateException.class, () -> global.resolvedEndpoint(down));
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> global.resolvedEndpoint(down));
         assertTrue(error.getMessage().contains("Check that Docker is running"), error.getMessage());
         assertFalse(error.getMessage().contains("floci start"), error.getMessage());
     }
@@ -282,7 +283,7 @@ class MissingInstanceEndpointTest {
     @Test
     void explicitEndpointWinsOverAProfilePort() throws Exception {
         Files.writeString(temp.resolve("other.yaml"), "container: other\nport: 14500\n");
-        var parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs("env", "--profile", "other",
+        ParseResult parsed = FlociCli.buildCommandLine(new ProfileStore(temp)).parseArgs("env", "--profile", "other",
                 "--endpoint", "http://remote:4566").subcommand();
         GlobalOptions global = (GlobalOptions) parsed.commandSpec().mixins().get("global").userObject();
         assertEquals("http://remote:4566", global.resolvedEndpoint(missing));
@@ -293,7 +294,7 @@ class MissingInstanceEndpointTest {
     void unknownCustomContainerCannotProduceDefaultExports(ProductProfile product) {
         GlobalOptions global = new GlobalOptions(product, key -> null);
         global.container = "missing-other";
-        var error = assertThrows(IllegalStateException.class, () -> global.resolvedEndpoint(missing));
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> global.resolvedEndpoint(missing));
         assertTrue(error.getMessage().contains("--endpoint"));
         assertTrue(error.getMessage().contains("--container missing-other"));
     }

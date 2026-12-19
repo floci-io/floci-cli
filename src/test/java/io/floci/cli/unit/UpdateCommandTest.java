@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -139,7 +140,7 @@ class UpdateCommandTest {
         assertEquals(2, downloads.size(), downloads.toString());
         assertTrue(ASSET_PATH.matcher(downloads.get(0)).matches(), downloads.toString());
         assertEquals(SUMS_PATH, downloads.get(1));
-        try (var left = Files.list(binary.getParent())) {
+        try (Stream<Path> left = Files.list(binary.getParent())) {
             assertEquals(List.of("floci"), left.map(p -> p.getFileName().toString()).toList(), "no staging file left behind");
         }
     }
@@ -283,7 +284,7 @@ class UpdateCommandTest {
         assertEquals(0, r.exit(), r.err());
         assertTrue(Files.isSymbolicLink(link), "the link is still a link");
         assertArrayEquals(FRESH, Files.readAllBytes(real));
-        try (var left = Files.list(real.getParent())) {
+        try (Stream<Path> left = Files.list(real.getParent())) {
             assertEquals(List.of("floci"), left.map(p -> p.getFileName().toString()).toList(), "no staging file left behind");
         }
     }

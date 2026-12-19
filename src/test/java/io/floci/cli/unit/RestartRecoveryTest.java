@@ -53,7 +53,7 @@ class RestartRecoveryTest {
     void failedStartReportsACopyableSnapshotInTextAndJson() throws Exception {
         for (String format : List.of("text", "json")) {
             FailedStart docker = new FailedStart();
-            var restart = new RestartCommand(ProductProfile.GCP, docker);
+            RestartCommand restart = new RestartCommand(ProductProfile.GCP, docker);
             CommandLine command = new CommandLine(restart)
                     .setDefaultValueProvider(new ProfileDefaultValueProvider(new ProfileStore(profiles)));
             PrintStream out = System.out, err = System.err;
@@ -82,7 +82,7 @@ class RestartRecoveryTest {
                 actions.add("run"); state = "running"; return "new-id";
             }
         };
-        var restart = new RestartCommand(ProductProfile.GCP, docker) {
+        RestartCommand restart = new RestartCommand(ProductProfile.GCP, docker) {
             @Override public StartCommand buildStartCommand() throws DockerException {
                 StartCommand start = super.buildStartCommand();
                 start.readinessTimeout("1ms");
@@ -105,7 +105,7 @@ class RestartRecoveryTest {
     }
 
     private String restartStderr(ProductProfile product, FailedStart docker, String... args) throws Exception {
-        var restart = new RestartCommand(product, docker) {
+        RestartCommand restart = new RestartCommand(product, docker) {
             @Override public StartCommand buildStartCommand() throws DockerException {
                 StartCommand start = super.buildStartCommand();
                 start.readinessTimeout("1ms");

@@ -8,6 +8,7 @@ import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.http.EmulatorDownException;
 import io.floci.cli.http.EmulatorUnavailableException;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.FlociHttpClient.HealthInfo;
 import io.floci.cli.http.WrongEmulatorException;
 
 import java.time.Duration;
@@ -65,7 +66,7 @@ public class EndpointReachableCheck implements Check {
         String reachable;
         Exception failure = null;
         try {
-            var health = client.health(Duration.ofSeconds(3));
+            HealthInfo health = client.health(Duration.ofSeconds(3));
             reachable = endpoint + " is reachable (server v" + health.version() + ")";
         } catch (WrongEmulatorException e) {
             String[] lines = e.getMessage().split("\n", 2);

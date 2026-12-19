@@ -444,7 +444,7 @@ public class StartCommand implements Callable<Integer> {
         // Check if container already exists. This is also the first docker call, so a missing
         // binary shows up here, without a separate `docker --version` probe on every start.
         try {
-            var existing = docker.inspectContainer(global.container);
+            Optional<DockerClient.ContainerInfo> existing = docker.inspectContainer(global.container);
             if (existing.isPresent()) {
                 String state = existing.get().state();
                 if ("running".equals(state)) {

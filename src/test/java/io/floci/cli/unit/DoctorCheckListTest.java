@@ -23,7 +23,7 @@ class DoctorCheckListTest {
 
     @Test
     void awsHasBaseChecksPlusAwsCliCompanions() {
-        var names = names(new DoctorCommand().allChecks());
+        List<String> names = names(new DoctorCommand().allChecks());
         assertEquals(BASE.size() + 2, names.size());
         assertEquals(BASE, names.subList(0, BASE.size()));
         assertEquals(List.of("AwsCliEndpointCheck", "AwsCliS3PathStyleCheck"), names.subList(BASE.size(), names.size()));
@@ -31,7 +31,7 @@ class DoctorCheckListTest {
 
     @Test
     void azHasBaseChecksPlusAzCliCompanions() {
-        var names = names(new DoctorCommand(ProductProfile.AZ, DoctorCommand.AZ_COMPANION_CHECKS).allChecks());
+        List<String> names = names(new DoctorCommand(ProductProfile.AZ, DoctorCommand.AZ_COMPANION_CHECKS).allChecks());
         assertEquals(BASE, names.subList(0, BASE.size()));
         assertEquals(List.of("AzCliInstalledCheck", "AzCliConnectionStringCheck"), names.subList(BASE.size(), names.size()));
     }

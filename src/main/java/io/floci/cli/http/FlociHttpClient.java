@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -271,7 +272,7 @@ public class FlociHttpClient {
         }
         if (services.isObject()) {
             List<String> names = new ArrayList<>();
-            for (var service : services.properties()) {
+            for (Entry<String, JsonNode> service : services.properties()) {
                 if (!service.getValue().asText().equals("available")) names.add(service.getKey());
             }
             return names.toArray(String[]::new);

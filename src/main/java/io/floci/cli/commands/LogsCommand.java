@@ -8,6 +8,7 @@ import io.floci.cli.output.OutputFormat;
 import io.floci.cli.output.Printer;
 import picocli.CommandLine.*;
 
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 @Command(
@@ -55,7 +56,7 @@ public class LogsCommand implements Callable<Integer> {
         Printer printer = global.printer();
 
         try {
-            var info = docker.inspectContainer(global.container);
+            Optional<DockerClient.ContainerInfo> info = docker.inspectContainer(global.container);
             if (info.isEmpty()) {
                 printer.error("Container '" + global.container + "' not found.\nRun '" + profile.commandPrefix() + " start" + global.instanceSelector() + "' to launch one.");
                 return 1;

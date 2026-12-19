@@ -24,11 +24,13 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 /**
  * Self-update: downloads the target release binary from the public GitHub repository
@@ -345,7 +347,7 @@ public class UpdateCommand implements Callable<Integer> {
     }
 
     private static void verifyChecksum(Path file, String asset, String checksums)
-            throws IOException, java.security.NoSuchAlgorithmException {
+            throws IOException, NoSuchAlgorithmException {
         // Entries are CI artifact paths like "./floci-darwin-arm64/floci-darwin-arm64",
         // so match on the basename (install.sh does the same with an end-of-line grep).
         String expected = checksums.lines()
@@ -356,7 +358,7 @@ public class UpdateCommand implements Callable<Integer> {
                 .orElseThrow(() -> new UpdateException(asset + " not found in sha256sums.txt — aborting"));
         // Stream the digest — the binary is tens of MB and must not be held in heap whole.
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-        try (var in = new DigestInputStream(
+        try (DigestInputStream in = new DigestInputStream(
                 new BufferedInputStream(Files.newInputStream(file)), sha256)) {
             in.transferTo(OutputStream.nullOutputStream());
         }
@@ -393,7 +395,7 @@ public class UpdateCommand implements Callable<Integer> {
     }
 
     private static void deleteRecursively(Path root) {
-        try (var walk = Files.walk(root)) {
+        try (Stream<Path> walk = Files.walk(root)) {
             walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
                 try {
                     Files.deleteIfExists(p);

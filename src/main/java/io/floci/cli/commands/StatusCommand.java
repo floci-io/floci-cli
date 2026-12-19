@@ -6,6 +6,7 @@ import io.floci.cli.ServerCompatibility;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.docker.DockerException;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.FlociHttpClient.HealthInfo;
 import io.floci.cli.output.Ansi;
 import io.floci.cli.output.OutputFormat;
 import io.floci.cli.output.Printer;
@@ -79,7 +80,7 @@ public class StatusCommand implements Callable<Integer> {
         if (endpointKnown) {
             FlociHttpClient client = new FlociHttpClient(effectiveEndpoint, profile);
             try {
-                var health = client.health();
+                HealthInfo health = client.health();
                 serverVersion = health.version();
                 serverEdition = health.edition();
                 reachable = true;

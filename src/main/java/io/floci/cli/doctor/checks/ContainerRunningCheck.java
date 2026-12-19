@@ -6,6 +6,8 @@ import io.floci.cli.docker.DockerException;
 import io.floci.cli.doctor.Check;
 import io.floci.cli.doctor.CheckResult;
 
+import java.util.Optional;
+
 public class ContainerRunningCheck implements Check {
 
     private final DockerClient docker;
@@ -44,7 +46,7 @@ public class ContainerRunningCheck implements Check {
         String start = this.start + selector;
         String stop = this.stop + selector;
         try {
-            var info = docker.inspectContainer(container);
+            Optional<DockerClient.ContainerInfo> info = docker.inspectContainer(container);
             if (info.isEmpty()) {
                 return CheckResult.warn("container.running",
                         "Container '" + container + "' not found",
