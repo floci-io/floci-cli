@@ -182,7 +182,7 @@ class ConfigValidateTest {
 
         assertTrue(r.valid());
         assertEquals(1, r.warnings().size(), r.warnings().toString());
-        assertTrue(r.warnings().get(0).contains("FLOCI_STORAGE_MODE is not 'persistent'"), r.warnings().get(0));
+        assertTrue(r.warnings().get(0).contains("FLOCI_STORAGE_MODE is 'memory'"), r.warnings().get(0));
     }
 
     @ParameterizedTest
@@ -213,9 +213,9 @@ class ConfigValidateTest {
 
     /** A mode the file itself spells out is still judged, env_file or not. */
     @Test
-    void anExplicitStorageModeIsJudgedEvenWithAnEnvFile() throws Exception {
+    void anExplicitDiskBackedModeAndPathAreJudgedEvenWithAnEnvFile() throws Exception {
         ComposeCheck.Report r = aws(service("\"4566:4566\"",
-                "      - ./state:/app/data\n    env_file: .env\n    environment: {FLOCI_STORAGE_MODE: memory}\n"));
+                "    env_file: .env\n    environment: {FLOCI_STORAGE_MODE: wal, FLOCI_STORAGE_PERSISTENT_PATH: /app/data}\n"));
 
         assertEquals(1, r.warnings().size(), r.warnings().toString());
     }
@@ -242,7 +242,7 @@ class ConfigValidateTest {
 
         ComposeCheck.Report r = ComposeCheck.analyze(compose, ProductProfile.OCI, true, "Functions", tempDir);
 
-        assertTrue(r.warnings().get(0).contains("FLOCI_OCI_STORAGE_MODE is not 'persistent'"), r.warnings().toString());
+        assertTrue(r.warnings().get(0).contains("FLOCI_OCI_STORAGE_MODE is 'memory'"), r.warnings().toString());
     }
 
     @ParameterizedTest
@@ -294,6 +294,90 @@ class ConfigValidateTest {
                 "      - " + source + ":/app/data\n    environment: {FLOCI_STORAGE_MODE: persistent}\n"));
 
         assertEquals(List.of(), r.errors(), source);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"persistent", "hybrid", "wal"})
+    void everyDiskBackedModeNeedsAWritableMount(String mode) throws Exception {
+        String env = "    environment: {FLOCI_STORAGE_MODE: " + mode + "}\n";
+        assertEquals(List.of(), aws(service("4566", "      - ./data:/app/data\n" + env)).warnings());
+        ComposeCheck.Report missing = aws(service("4566", env));
+        assertEquals(1, missing.warnings().size());
+        assertTrue(missing.warnings().getFirst().contains("state is lost"));
+        assertFalse(aws(service("4566", "      - ./data:/app/data:ro\n" + env)).valid());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"aws", "az", "gcp", "oci"})
+    void customPathsAndServiceOverridesUseTheProductPrefix(String name) throws Exception {
+        ProductProfile profile = switch (name) {
+            case "aws" -> ProductProfile.AWS;
+            case "az" -> ProductProfile.AZ;
+            case "gcp" -> ProductProfile.GCP;
+            default -> ProductProfile.OCI;
+        };
+        String compose = """
+                services:
+                  emulator:
+                    image: %s:latest
+                    ports: ["%s"]
+                    volumes: ["/var/run/docker.sock:/var/run/docker.sock", "state:/state"]
+                    environment:
+                      %s: /state/data
+                      %s: memory
+                      %s: wal
+                """.formatted(profile.image(), profile.defaultPort(), profile.envVar("STORAGE_PERSISTENT_PATH"),
+                profile.envVar("STORAGE_MODE"), profile.envVar("STORAGE_SERVICES_" + ("az".equals(name) ? "BLOB" : "S3") + "_MODE"));
+        if ("gcp".equals(name)) compose = compose.replace("memory", "wal");
+        ComposeCheck.Report mounted = ComposeCheck.analyze(YamlTree.read(compose), profile, true, NEEDED_FOR, tempDir);
+        assertEquals(List.of(), mounted.errors());
+        assertEquals(List.of(), mounted.warnings());
+        ComposeCheck.Report missing = ComposeCheck.analyze(YamlTree.read(compose.replace(
+                ", \"state:/state\"", "")), profile, true, NEEDED_FOR, tempDir);
+        assertEquals(1, missing.warnings().size());
+        assertTrue(missing.warnings().getFirst().contains("/state/data"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"${DATA_PATH}", "relative/data"})
+    void unresolvedOrRelativeDataPathsAreNotJudged(String path) throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - data:/app/data:ro\n"
+                + "    environment: {FLOCI_STORAGE_MODE: wal, FLOCI_STORAGE_PERSISTENT_PATH: '" + path + "'}\n"));
+        assertEquals(List.of(), r.warnings());
+        assertEquals(List.of(), r.errors());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{FLOCI_STORAGE_MODE: null}", "[FLOCI_STORAGE_MODE]",
+            "{FLOCI_STORAGE_MODE: '${MODE}'}", "{FLOCI_STORAGE_MODE: future}"})
+    void unknownModesAreNotMistakenForMemory(String environment) throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - data:/app/data:ro\n    environment: " + environment + "\n"));
+        assertEquals(List.of(), r.warnings());
+        assertEquals(List.of(), r.errors());
+    }
+
+    @Test
+    void theMostSpecificMountControlsWriteAccess() throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - data:/state:ro\n      - writable:/state/data\n"
+                + "    environment: {FLOCI_STORAGE_MODE: wal, FLOCI_STORAGE_PERSISTENT_PATH: /state/data}\n"));
+        assertEquals(List.of(), r.errors());
+        assertEquals(List.of(), r.warnings());
+    }
+
+    @Test
+    void lexicalNormalizationDoesNotMakeAParentMountMoreSpecific() throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - parent:/state/unused/..:ro\n"
+                + "      - child:/state/data\n"
+                + "    environment: {FLOCI_STORAGE_MODE: wal, FLOCI_STORAGE_PERSISTENT_PATH: /state/./data/}\n"));
+        assertEquals(List.of(), r.errors());
+        assertEquals(List.of(), r.warnings());
+    }
+
+    @Test
+    void anUnresolvedMountTargetMightCoverTheDataPath() throws Exception {
+        ComposeCheck.Report r = aws(service("4566", "      - data:${DATA_TARGET}\n"
+                + "    environment: {FLOCI_STORAGE_MODE: hybrid}\n"));
+        assertEquals(List.of(), r.warnings());
     }
 
     // ---- image ---------------------------------------------------------------------------------

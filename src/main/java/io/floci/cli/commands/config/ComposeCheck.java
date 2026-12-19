@@ -8,7 +8,10 @@ import io.floci.cli.update.Version;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,31 +101,7 @@ public final class ComposeCheck {
                     + " inside the container; map any host port to it, for example \"" + port + ":" + port + "\"");
         }
 
-        Mount data = mounts.stream().filter(m -> DATA_DIR.equals(stripTrailingSlash(m.target()))).findFirst().orElse(null);
-        String storageVar = profile.envVar("STORAGE_MODE");
-        String storageMode = environment.get(storageVar);
-        // A value Compose will substitute (${MODE:-persistent}) cannot be judged from here, and
-        // neither can one an env_file may set: the file is not read.
-        boolean storageKnown = storageMode == null
-                ? service.path("env_file").isMissingNode() || service.path("env_file").isNull()
-                : !storageMode.contains("${");
-        if (data != null && storageKnown && !"persistent".equalsIgnoreCase(storageMode)) {
-            warnings.add("A volume is mounted at " + DATA_DIR + " but " + storageVar + " is not 'persistent' — "
-                    + "the emulator keeps its state in memory by default, so the volume stays empty");
-        }
-        if (data == null && "persistent".equalsIgnoreCase(storageMode)) {
-            warnings.add(storageVar + " is 'persistent' but nothing is mounted at " + DATA_DIR
-                    + " — the state is lost when the container is removed");
-        }
-        if (data != null) {
-            if (data.readOnly()) {
-                errors.add("The volume at " + DATA_DIR + " is mounted read-only — the emulator cannot save its state there");
-            }
-            String notADirectory = fileWhereADirectoryIsNeeded(data, baseDir);
-            if (notADirectory != null) {
-                errors.add("The volume at " + DATA_DIR + " is bound to " + notADirectory + ", which is a file, not a directory");
-            }
-        }
+        checkStorage(service, environment, mounts, profile, baseDir, errors, warnings);
 
         String tag = tagOf(service.path("image").asText(""));
         // The minimum is the AWS emulator's; the other emulators are versioned on their own lines.
@@ -133,6 +112,79 @@ public final class ComposeCheck {
         }
 
         return new Report(found.getKey(), errors, warnings);
+    }
+
+    private static void checkStorage(JsonNode service, Map<String, String> environment, List<Mount> mounts,
+                                     ProductProfile profile, Path baseDir, List<String> errors, List<String> warnings) {
+        boolean hasEnvFile = service.hasNonNull("env_file");
+        String storageVar = profile.envVar("STORAGE_MODE");
+        String mode = setting(environment, storageVar, hasEnvFile ? null : "memory");
+        String dataPath = setting(environment, profile.envVar("STORAGE_PERSISTENT_PATH"), hasEnvFile ? null : DATA_DIR);
+        // Relative paths depend on the image's working directory, which this file cannot tell us.
+        if (dataPath == null || !dataPath.startsWith("/")) return;
+        String path = normalizedContainerPath(dataPath);
+        if (path == null) return;
+        Mount data = mounts.stream().filter(m -> covers(m.target(), path))
+                .max(Comparator.comparingInt(m -> normalizedContainerPath(m.target()).length())).orElse(null);
+        boolean writes = diskBacked(mode);
+        boolean memoryOnly = !hasEnvFile && "memory".equals(mode);
+        String overridePrefix = profile.envVar("STORAGE_SERVICES_");
+        for (Map.Entry<String, String> entry : environment.entrySet()) {
+            if (!"gcp".equals(profile.name()) && entry.getKey().startsWith(overridePrefix) && entry.getKey().endsWith("_MODE")) {
+                String override = setting(environment, entry.getKey(), null);
+                writes |= diskBacked(override);
+                memoryOnly &= "memory".equals(override);
+            }
+        }
+        if (data != null && memoryOnly) {
+            warnings.add("A volume is mounted at " + path + " but " + storageVar
+                    + " is 'memory' (or unset): state changes are not persisted");
+        }
+        if (data == null && writes && mounts.stream().noneMatch(m -> m.target().contains("$"))) {
+            warnings.add("Disk-backed storage is enabled but nothing is mounted at " + path
+                    + ": the state is lost when the container is removed");
+        }
+        if (data != null) {
+            if (data.readOnly() && writes) {
+                errors.add("The volume at " + path + " is mounted read-only: the emulator cannot save its state there");
+            }
+            String notADirectory = fileWhereADirectoryIsNeeded(data, baseDir);
+            if (notADirectory != null) {
+                errors.add("The volume at " + path + " is bound to " + notADirectory + ", which is a file, not a directory");
+            }
+        }
+    }
+
+    private static boolean diskBacked(String mode) {
+        return "persistent".equals(mode) || "hybrid".equals(mode) || "wal".equals(mode);
+    }
+
+    /** Unknown substitutions and host pass-through values must not be mistaken for defaults. */
+    private static String setting(Map<String, String> environment, String key, String fallback) {
+        if (!environment.containsKey(key)) return fallback;
+        String value = environment.get(key);
+        return value == null || value.isBlank() || value.contains("$") ? null : value.strip();
+    }
+
+    private static boolean covers(String target, String path) {
+        if (!target.startsWith("/") || target.contains("$")) return false;
+        String normalized = normalizedContainerPath(target);
+        return normalized != null && (path.equals(normalized) || path.startsWith(normalized.endsWith("/") ? normalized : normalized + "/"));
+    }
+
+    /** The target is a Linux path, even when this CLI runs on Windows. */
+    private static String normalizedContainerPath(String path) {
+        if (path.indexOf('\0') >= 0) return null;
+        Deque<String> parts = new ArrayDeque<>();
+        for (String part : path.split("/")) {
+            if (part.isEmpty() || ".".equals(part)) continue;
+            if ("..".equals(part)) {
+                if (!parts.isEmpty()) parts.removeLast();
+            } else {
+                parts.addLast(part);
+            }
+        }
+        return "/" + String.join("/", parts);
     }
 
     /** {@code registry/name:tag@digest} without its tag and digest. */
@@ -234,13 +286,14 @@ public final class ComposeCheck {
         Map<String, String> values = new LinkedHashMap<>();
         if (environment.isObject()) {
             for (Map.Entry<String, JsonNode> entry : environment.properties()) {
-                values.put(entry.getKey(), entry.getValue().asText(""));
+                values.put(entry.getKey(), entry.getValue().isNull() ? null : entry.getValue().asText(""));
             }
         } else {
             for (JsonNode entry : environment) {
                 String text = entry.asText("");
                 int equals = text.indexOf('=');
                 if (equals > 0) values.put(text.substring(0, equals), text.substring(equals + 1));
+                else if (!text.isBlank()) values.put(text, null);
             }
         }
         return values;
