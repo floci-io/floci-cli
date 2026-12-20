@@ -53,6 +53,17 @@ java -jar target/floci.jar stop
 
 **If your change touches Jackson serialization or adds a dependency, build and run the native binary at least once**: reflection that works on the JVM can fail under `native-image`. See the Native Image Constraints section of [AGENTS.md](AGENTS.md).
 
+### Shared emulator configuration
+
+`CoreConfigContractTest` checks the shared environment names used by the CLI and the bundled
+Compose network settings against `src/test/resources/contracts/core-config.tsv`. This is a
+small extract of floci-core's generated configuration inventory, not a dependency on its runtime.
+The fixture header and `core-config-refs.tsv` record the exact source revisions. When updating
+it, regenerate core's inventory for the emulator revisions being supported, copy the relevant
+rows, and review the minimum image versions. Do not update from unpinned live `main` in CI.
+Canonical keys and legacy aliases in a template must have identical values until older image
+support is retired.
+
 ## Architecture
 
 See [AGENTS.md](AGENTS.md) for the architecture: command wiring, the unified `ProductProfile`-parameterized command tree (AWS/GCP/Azure/OCI), the Docker and HTTP I/O boundaries, the output pipeline, native-image constraints, and scope rules.

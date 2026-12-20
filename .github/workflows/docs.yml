@@ -44,4 +44,4 @@ jobs:
           distribution: temurin
           cache: maven
       - name: Check documentation against the CLI
-        run: mvn test -B -Dtest=SkillDocsTest,HelpSnapshotTest,ExitCodeTableTest
+        run: mvn test -B -Dtest=SkillDocsTest,HelpSnapshotTest,ExitCodeTableTest,CoreConfigContractTest

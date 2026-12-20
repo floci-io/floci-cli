@@ -1,0 +1,31 @@
+# Source: floci-io/floci-core@f8d321b5c2145548fc6896cc87cdc2de5fe27b33 contract/config-keys/dumps
+# Core version consumed by these emulator revisions: v0.3.0
+# product\tproperty\tenvironment
+aws	floci.hostname	FLOCI_HOSTNAME
+aws	floci.base-url	FLOCI_BASE_URL
+aws	floci.storage.mode	FLOCI_STORAGE_MODE
+aws	floci.storage.persistent-path	FLOCI_STORAGE_PERSISTENT_PATH
+aws	floci.tls.enabled	FLOCI_TLS_ENABLED
+aws	floci.docker.resource-namespace	FLOCI_DOCKER_RESOURCE_NAMESPACE
+aws	floci.docker.network	FLOCI_DOCKER_NETWORK
+az	floci-az.hostname	FLOCI_AZ_HOSTNAME
+az	floci-az.base-url	FLOCI_AZ_BASE_URL
+az	floci-az.storage.mode	FLOCI_AZ_STORAGE_MODE
+az	floci-az.storage.persistent-path	FLOCI_AZ_STORAGE_PERSISTENT_PATH
+az	floci-az.tls.enabled	FLOCI_AZ_TLS_ENABLED
+az	floci-az.docker.resource-namespace	FLOCI_AZ_DOCKER_RESOURCE_NAMESPACE
+az	floci-az.docker.network	FLOCI_AZ_DOCKER_NETWORK
+gcp	floci-gcp.hostname	FLOCI_GCP_HOSTNAME
+gcp	floci-gcp.base-url	FLOCI_GCP_BASE_URL
+gcp	floci-gcp.storage.mode	FLOCI_GCP_STORAGE_MODE
+gcp	floci-gcp.storage.persistent-path	FLOCI_GCP_STORAGE_PERSISTENT_PATH
+gcp	floci-gcp.tls.enabled	FLOCI_GCP_TLS_ENABLED
+gcp	floci-gcp.docker.resource-namespace	FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE
+gcp	floci-gcp.docker.network	FLOCI_GCP_DOCKER_NETWORK
+oci	floci-oci.hostname	FLOCI_OCI_HOSTNAME
+oci	floci-oci.base-url	FLOCI_OCI_BASE_URL
+oci	floci-oci.storage.mode	FLOCI_OCI_STORAGE_MODE
+oci	floci-oci.storage.persistent-path	FLOCI_OCI_STORAGE_PERSISTENT_PATH
+oci	floci-oci.tls.enabled	FLOCI_OCI_TLS_ENABLED
+oci	floci-oci.docker.resource-namespace	FLOCI_OCI_DOCKER_RESOURCE_NAMESPACE
+oci	floci-oci.docker.network	FLOCI_OCI_DOCKER_NETWORK

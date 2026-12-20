@@ -53,7 +53,7 @@ Variables you will actually set (`<P>` is the env prefix):
 | `<P>BASE_URL` | The host port differs from the default (`http://localhost:<port>`), or GCP in Compose (`http://floci-gcp:4588`). |
 | `<P>STORAGE_MODE` | With a volume at `/app/data`, to keep state. |
 | `<P>DOCKER_RESOURCE_NAMESPACE` | More than one emulator instance on the same Docker host (see [namespaces.md](namespaces.md)). floci-cli sets it for its own instances; in Compose you set it. |
-| `<P>SERVICES_DOCKER_NETWORK` (AWS, GCP, OCI) | Child containers must be reachable by name from the app: set it to the Compose network name. |
+| `<P>DOCKER_NETWORK` (AWS, GCP, OCI) | Child containers must be reachable by name from the app: set it to the Compose network name. |
 | `<P>SERVICES_<NAME>_ENABLED=false` | Switch one service off. Everything is on by default. |
 | `FLOCI_AZ_TLS_ENABLED=true` | Azure, whenever the `az` CLI or `floci az setup` is used (they need HTTPS). HTTP keeps working on the same port. |
 
@@ -105,7 +105,7 @@ remote daemons), derives the namespace and waits.
 2. **Copy the template** for the cloud from `assets/compose/` and trim it:
    - no app container calling the emulator: drop the `app` service and the `HOSTNAME` line;
    - only in-process services: the socket mount may go, together with the
-     `SERVICES_DOCKER_NETWORK` line and the `networks:` block that only serve child
+     `DOCKER_NETWORK` and compatibility `SERVICES_DOCKER_NETWORK` lines and the `networks:` block that only serve child
      containers. `config validate` then reports the missing mount: an error with exit 1 for
      AWS, a warning for the others. That is expected; do not gate CI on it for such a file;
    - no need to keep state: drop the data volume and `STORAGE_MODE` together;
@@ -123,7 +123,7 @@ remote daemons), derives the namespace and waits.
    - persistence: the `STORAGE_MODE` line and the data volume;
    - an app service: the `app` block;
    - an app that reaches child containers by name (RDS, ElastiCache, Cloud SQL, OKE, ...):
-     the `SERVICES_DOCKER_NETWORK` line of each AWS, GCP and OCI emulator and the top-level
+     the `DOCKER_NETWORK` and compatibility `SERVICES_DOCKER_NETWORK` lines of each AWS, GCP and OCI emulator and the top-level
      `networks:` block, all with the same network name. Without them the child containers
      start on Docker's default bridge, where the app cannot resolve them.
 5. **Validate**: `docker compose -f <file> config -q`, and when floci-cli is installed,
@@ -191,3 +191,9 @@ container: the CLI would replace or delete it behind Compose's back. Use `docker
 
 Mount the daemon's own socket on the left side and keep `/var/run/docker.sock` on the right,
 for example `/run/user/1000/podman/podman.sock:/var/run/docker.sock` for rootless Podman.
+
+The templates pair canonical `<P>DOCKER_NETWORK` with its legacy
+`<P>SERVICES_DOCKER_NETWORK` alias at the same value. Keep both equal when changing
+networks: older pinned images read the alias, while images using shared core
+configuration prefer the canonical key. The alias can be removed once the minimum
+supported image understands the canonical key.

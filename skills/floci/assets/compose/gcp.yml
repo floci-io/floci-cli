@@ -23,6 +23,8 @@ services:
       # from those of other emulator instances on the same Docker host.
       FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE: myapp
       # Lets the app reach those child containers by name.
+      FLOCI_GCP_DOCKER_NETWORK: myapp-net
+      # Compatibility with images predating the shared configuration keys.
       FLOCI_GCP_SERVICES_DOCKER_NETWORK: myapp-net
       # Keep state in the volume below. Remove both to start empty every time.
       FLOCI_GCP_STORAGE_MODE: persistent
