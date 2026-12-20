@@ -1,10 +1,11 @@
 package io.floci.cli.unit;
 
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
+
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import java.util.Base64;
-import javax.net.ssl.TrustManagerFactory;
-import javax.net.ssl.X509TrustManager;
 
 /** A real certificate to stand in for the floci-az CA: the JDK cannot mint one without a library. */
 final class AzTestCerts {

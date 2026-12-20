@@ -8,6 +8,7 @@ import io.floci.cli.commands.StopCommand;
 import io.floci.cli.config.ProfileDefaultValueProvider;
 import io.floci.cli.config.ProfileStore;
 import io.floci.cli.docker.DockerClient;
+import io.floci.cli.docker.DockerClient.RunSettings;
 import io.floci.cli.docker.DockerException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -213,7 +214,7 @@ class RestartCommandTest {
     /** BL-029: the stop removes the container, so start needs no pause and no second removal. */
     @Test
     void theStopItRunsRemovesTheContainer() throws Exception {
-        var stop = parse(ProductProfile.AWS).buildStopCommand();
+        StopCommand stop = parse(ProductProfile.AWS).buildStopCommand();
 
         assertEquals(Boolean.TRUE, new CommandLine(stop).getCommandSpec().findOption("--remove").getValue());
     }
@@ -221,7 +222,7 @@ class RestartCommandTest {
     /** BL-033: without a profile, the running container is the record of how it was started. */
     @Test
     void withoutAProfileTheRunningContainersSettingsCarryOver() throws Exception {
-        var running = new DockerClient.RunSettings("floci/floci-gcp:0.9", 14588, "/data/gcp",
+        RunSettings running = new DockerClient.RunSettings("floci/floci-gcp:0.9", 14588, "/data/gcp",
                 Map.of("FLOCI_GCP_SERVICES", "storage", "FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE", "team"),
                 List.of("label=disable"), null);
 
@@ -239,7 +240,7 @@ class RestartCommandTest {
     @Test
     void aProfileWinsOverTheRunningContainersSettings() throws Exception {
         writeProfile("pinned", "port: 15000\n");
-        var running = new DockerClient.RunSettings("floci/floci:0.9", 14566, "/data/x", Map.of(),
+        RunSettings running = new DockerClient.RunSettings("floci/floci:0.9", 14566, "/data/x", Map.of(),
                 List.of("label=disable"), null);
 
         List<String> args = restartWith(ProductProfile.AWS, running, "--profile", "pinned")
@@ -260,7 +261,7 @@ class RestartCommandTest {
             default -> ProductProfile.AWS;
         };
         writeProfile("secured", "bind: 127.0.0.2\nport: 15000\n");
-        var running = new DockerClient.RunSettings(product.image(), product.defaultPort(), "/old-data",
+        RunSettings running = new DockerClient.RunSettings(product.image(), product.defaultPort(), "/old-data",
                 Map.of(), List.of("label=disable", "no-new-privileges"), "127.0.0.1");
 
         List<String> args = restartWith(product, running, "--profile", "secured")
@@ -291,7 +292,7 @@ class RestartCommandTest {
     /** Without one, a restart would quietly publish a loopback-only instance on every interface. */
     @Test
     void withoutAProfileTheRecordedAddressCarriesOver() throws Exception {
-        var running = new DockerClient.RunSettings("floci/floci:0.9", 14566, null, Map.of(), List.of(), "127.0.0.1");
+        RunSettings running = new DockerClient.RunSettings("floci/floci:0.9", 14566, null, Map.of(), List.of(), "127.0.0.1");
 
         List<String> args = restartWith(ProductProfile.AWS, running).buildStartCommand().dockerRunArgs(SOCKET);
 
@@ -300,7 +301,7 @@ class RestartCommandTest {
 
     @Test
     void anIpv6RecordedAddressCarriesOverInBrackets() throws Exception {
-        var running = new DockerClient.RunSettings("floci/floci-oci:0.9", 4599, null, Map.of(), List.of(), "::1");
+        RunSettings running = new DockerClient.RunSettings("floci/floci-oci:0.9", 4599, null, Map.of(), List.of(), "::1");
 
         List<String> args = restartWith(ProductProfile.OCI, running).buildStartCommand().dockerRunArgs(SOCKET);
 
@@ -314,7 +315,7 @@ class RestartCommandTest {
     @Test
     void aProfileWithoutABindKeepsTheRecordedAddress() throws Exception {
         writeProfile("pinned", "port: 15000\n");
-        var running = new DockerClient.RunSettings("floci/floci:0.9", 14566, null, Map.of(), List.of(), "127.0.0.1");
+        RunSettings running = new DockerClient.RunSettings("floci/floci:0.9", 14566, null, Map.of(), List.of(), "127.0.0.1");
 
         List<String> args = restartWith(ProductProfile.AWS, running, "--profile", "pinned")
                 .buildStartCommand().dockerRunArgs(SOCKET);
@@ -325,7 +326,7 @@ class RestartCommandTest {
     @Test
     void aProfilesOwnBindBeatsTheRecordedAddress() throws Exception {
         writeProfile("v6", "bind: ::1\n");
-        var running = new DockerClient.RunSettings("floci/floci:0.9", 4566, null, Map.of(), List.of(), "127.0.0.1");
+        RunSettings running = new DockerClient.RunSettings("floci/floci:0.9", 4566, null, Map.of(), List.of(), "127.0.0.1");
 
         List<String> args = restartWith(ProductProfile.AWS, running, "--profile", "v6")
                 .buildStartCommand().dockerRunArgs(SOCKET);

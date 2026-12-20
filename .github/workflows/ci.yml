@@ -45,7 +45,7 @@ jobs:
       - name: Run unit tests
         env:
           FLOCI_TEST_REQUIRE_ZSH: 'true'
-        run: mvn test -B
+        run: mvn test -B -Pstyle
 
   native-linux-arm64:
     name: Native image — linux/arm64

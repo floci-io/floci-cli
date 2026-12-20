@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -44,7 +45,7 @@ class GlobalConfigStoreTest {
         store().setDefaultProduct("oci");
         store().setDefaultProduct("az");
 
-        try (var files = Files.list(tempDir)) {
+        try (Stream<Path> files = Files.list(tempDir)) {
             assertEquals(List.of("config.yaml"), files.map(p -> p.getFileName().toString()).toList());
         }
     }
@@ -134,7 +135,7 @@ class GlobalConfigStoreTest {
         }
 
         assertEquals("default-product: gcp\n", Files.readString(config));
-        try (var files = Files.list(tempDir)) {
+        try (Stream<Path> files = Files.list(tempDir)) {
             assertEquals(List.of("config.yaml"), files.map(p -> p.getFileName().toString()).toList());
         }
     }
@@ -148,7 +149,7 @@ class GlobalConfigStoreTest {
         assertThrows(IOException.class, () -> store().setDefaultProduct("az"));
 
         assertEquals("untouched", Files.readString(inTheWay.resolve("keep")));
-        try (var files = Files.list(tempDir)) {
+        try (Stream<Path> files = Files.list(tempDir)) {
             assertEquals(List.of("config.yaml"), files.map(p -> p.getFileName().toString()).toList());
         }
     }

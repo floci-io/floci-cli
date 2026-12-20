@@ -2,11 +2,11 @@ package io.floci.cli.commands;
 
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
+import io.floci.cli.docker.CachingDockerClient;
+import io.floci.cli.docker.DockerClient;
 import io.floci.cli.doctor.Check;
 import io.floci.cli.doctor.CheckResult;
 import io.floci.cli.doctor.CheckStatus;
-import io.floci.cli.docker.CachingDockerClient;
-import io.floci.cli.docker.DockerClient;
 import io.floci.cli.doctor.checks.AwsCliEndpointCheck;
 import io.floci.cli.doctor.checks.AwsCliS3PathStyleCheck;
 import io.floci.cli.doctor.checks.AzCliConnectionStringCheck;

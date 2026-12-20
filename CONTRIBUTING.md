@@ -43,6 +43,14 @@ completion, rejected input, JSON and YAML output, profile create/edit/read/delet
 confirmation guard and Compose validation with YAML anchors and merge keys. It needs no
 emulator or Docker daemon. It skips profile edit on Windows. Run it after building the native binary when changing these paths.
 
+### Shared Java style
+
+Run `mvn -Pstyle validate` to check main and test sources with the published
+`io.floci:floci-build-tools:0.3.0` rules. The style profile also runs at the start of
+`mvn -Pstyle test`, as in JVM CI. It is a build-plugin dependency and does not add
+floci-core, Quarkus, or a different Jackson version to the CLI runtime.
+The shared rules require explicit local types, imported classes and ordered imports.
+
 ### Try it against a real emulator
 
 ```bash

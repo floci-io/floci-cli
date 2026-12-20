@@ -20,6 +20,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.UnaryOperator;
 
@@ -178,7 +179,7 @@ public class ConfigProfileCommand implements Callable<Integer> {
     private int showProfile(Printer printer, ProfileStore store) {
         if (name == null) { printer.error(nameRequired()); return ExitCode.USAGE; }
         try {
-            var profile = store.get(name);
+            Optional<Profile> profile = store.get(name);
             if (profile.isEmpty()) {
                 printer.error("Profile '" + name + "' not found.\nRun '" + this.profile.commandPrefix() + " config profile list' to see available profiles.");
                 return 1;
@@ -249,7 +250,7 @@ public class ConfigProfileCommand implements Callable<Integer> {
 
         // Read it back: a typo that breaks the YAML should surface now, not on the next start.
         try {
-            var edited = store.get(name);
+            Optional<Profile> edited = store.get(name);
             if (edited.isEmpty()) {
                 printer.error("Profile '" + name + "' is gone after the edit.\nRun '" + prefix + "create " + name + "' to create it again.");
                 return 1;

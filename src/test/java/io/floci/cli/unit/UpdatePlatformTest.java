@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -79,7 +80,7 @@ class UpdatePlatformTest {
         assertEquals(real.toRealPath(), link.toRealPath());
         assertEquals("new", Files.readString(real));
         assertEquals("new", Files.readString(link));
-        try (var files = Files.list(real.getParent())) {
+        try (Stream<Path> files = Files.list(real.getParent())) {
             assertEquals(List.of("floci"), files.map(p -> p.getFileName().toString()).toList(), "no staging file left");
         }
     }

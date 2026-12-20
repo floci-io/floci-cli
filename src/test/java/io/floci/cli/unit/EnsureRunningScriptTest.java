@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -61,7 +62,7 @@ class EnsureRunningScriptTest {
         Path stderr = tempDir.resolve("stderr");
         ProcessBuilder builder = new ProcessBuilder("bash",
                 Path.of("skills/floci/scripts/ensure-running.sh").toAbsolutePath().toString(), tree);
-        var env = builder.environment();
+        Map<String, String> env = builder.environment();
         env.keySet().removeIf(name -> name.startsWith("FLOCI_"));
         env.put("PATH", bin + File.pathSeparator + env.get("PATH"));
         env.put("TEST_STATE", state);

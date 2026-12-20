@@ -267,7 +267,7 @@ public class GlobalOptions {
         if (configuredEndpointWins()) return new Lookup(endpoint, null, false);
         String configured = canUseConfiguredEndpoint() ? endpoint : null;
         try {
-            var info = docker.inspectContainer(container);
+            Optional<DockerClient.ContainerInfo> info = docker.inspectContainer(container);
             if (info.isEmpty()) return new Lookup(configured, instanceNotRunning(), false);
             String problem = "running".equals(info.get().state()) ? null : instanceNotRunning();
             String published = endpointFromPorts(info.get().ports(), null);

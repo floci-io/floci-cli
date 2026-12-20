@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -244,7 +245,7 @@ class ProfileStoreTest {
         store().save(new Profile(ProductProfile.AWS, "one"));
         store().save(new Profile(ProductProfile.AWS, "one"));
 
-        try (var files = Files.list(tempDir)) {
+        try (Stream<Path> files = Files.list(tempDir)) {
             assertEquals(List.of("one.yaml"), files.map(p -> p.getFileName().toString()).toList());
         }
     }
@@ -278,7 +279,7 @@ class ProfileStoreTest {
         assertThrows(IOException.class, () -> store().save(new Profile(ProductProfile.AWS, "one")));
 
         assertEquals("untouched", Files.readString(inTheWay.resolve("keep")));
-        try (var files = Files.list(tempDir)) {
+        try (Stream<Path> files = Files.list(tempDir)) {
             assertEquals(List.of("one.yaml"), files.map(p -> p.getFileName().toString()).toList());
         }
     }

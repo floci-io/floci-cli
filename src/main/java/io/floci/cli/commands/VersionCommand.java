@@ -6,6 +6,7 @@ import io.floci.cli.ProductProfile;
 import io.floci.cli.ServerCompatibility;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.http.FlociHttpClient;
+import io.floci.cli.http.FlociHttpClient.ServerInfo;
 import io.floci.cli.output.Ansi;
 import io.floci.cli.output.OutputFormat;
 import io.floci.cli.output.Printer;
@@ -59,7 +60,7 @@ public class VersionCommand implements Callable<Integer> {
         if (effectiveEndpoint != null) {
             FlociHttpClient client = new FlociHttpClient(effectiveEndpoint, profile);
             try {
-                var info = client.info();
+                ServerInfo info = client.info();
                 serverVersion = info.version();
                 serverEdition = info.edition();
             } catch (Exception ignored) {}

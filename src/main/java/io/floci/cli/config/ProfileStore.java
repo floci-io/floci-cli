@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 public class ProfileStore {
 
@@ -64,7 +65,7 @@ public class ProfileStore {
     public List<Profile> list() throws IOException {
         if (!Files.exists(profilesDir)) return List.of();
         List<Profile> profiles = new ArrayList<>();
-        try (var stream = Files.list(profilesDir)) {
+        try (Stream<Path> stream = Files.list(profilesDir)) {
             stream.filter(p -> p.toString().endsWith(".yaml") || p.toString().endsWith(".yml"))
                     // A file no command can address (".yaml" has an empty name) is not a profile.
                     .filter(p -> isUsableName(nameOf(p)))
