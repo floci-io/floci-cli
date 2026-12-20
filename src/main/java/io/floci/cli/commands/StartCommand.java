@@ -141,6 +141,10 @@ public class StartCommand implements Callable<Integer> {
 
     /** A self-contained POSIX command that recovers the resolved settings after a failed restart. */
     public String recoveryCommand() {
+        return recoveryCommand(securityOpts);
+    }
+
+    private String recoveryCommand(List<String> options) {
         StringBuilder command = new StringBuilder(profile.explicitCommandPrefix()).append(" start");
         command.append(" --container ").append(GlobalOptions.shellWord(global.container));
         command.append(" --port ").append(port);
@@ -155,7 +159,7 @@ public class StartCommand implements Callable<Integer> {
         }
         if (services != null) command.append(" --services ").append(GlobalOptions.shellWord(services));
         if (namespace != null) command.append(" --namespace ").append(GlobalOptions.shellWord(namespace));
-        securityOpts.forEach(opt -> command.append(" --security-opt ").append(GlobalOptions.shellWord(opt)));
+        options.forEach(opt -> command.append(" --security-opt ").append(GlobalOptions.shellWord(opt)));
         if (bind != null) command.append(" --bind ").append(GlobalOptions.shellWord(bind));
         return command.toString();
     }
@@ -184,6 +188,15 @@ public class StartCommand implements Callable<Integer> {
      * leaves an instance stopped.
      */
     public String validationError() {
+        return validationError(false);
+    }
+
+    /** Validation with a recovery command built from this resolved restart snapshot. */
+    public String restartValidationError() {
+        return validationError(true);
+    }
+
+    private String validationError(boolean restart) {
         if (namespace != null && !namespace.isBlank() && !NAMESPACE.matcher(namespace).matches()) {
             return "Invalid namespace '" + namespace + "'.\nUse letters, digits, '_', '.' and '-', starting with a letter or digit.";
         }
@@ -195,10 +208,25 @@ public class StartCommand implements Callable<Integer> {
             // Anything else used to fall through to a pull, so a typo silently meant "always".
             return "Invalid --pull '" + pull + "'.\nUse always, missing or never.";
         }
-        // docker inspect reports a seccomp profile file inline, so restart would carry it over in a
-        // form docker run rejects, and only after the stop has removed the container.
-        if (securityOpts.stream().anyMatch(opt -> opt.startsWith("seccomp={"))) {
-            String prefix = profile.commandPrefix();
+        for (String option : securityOpts) {
+            int equals = option.indexOf('=');
+            int colon = option.indexOf(':');
+            int separator = equals < 0 ? colon : colon < 0 ? equals : Math.min(equals, colon);
+            if (option.isBlank() || (!"no-new-privileges".equals(option) && separator <= 0)) {
+                return "Invalid --security-opt value.\nUse name=value, name:value, or no-new-privileges.";
+            }
+        }
+        // Inspect returns file contents, not a reusable filename. Never stop before the user fixes it.
+        if (securityOpts.stream().anyMatch(StartCommand::inlineSeccomp)) {
+            if (restart) {
+                List<String> corrected = securityOpts.stream()
+                        .map(option -> inlineSeccomp(option) ? "seccomp=<file>" : option).toList();
+                return "The container was left unchanged: its seccomp profile was reported inline.\n"
+                        + "Replace <file> with the original profile path before recreating it. Run '"
+                        + profile.explicitCommandPrefix() + " stop --remove --container "
+                        + GlobalOptions.shellWord(global.container) + "', then:\n" + recoveryCommand(corrected);
+            }
+            String prefix = profile.explicitCommandPrefix();
             return "--security-opt seccomp= takes the path of a profile file, not the profile itself.\n"
                     + "Run '" + prefix + " start" + global.instanceSelector() + " --security-opt seccomp=<file>', after '"
                     + prefix + " stop" + global.instanceSelector() + " --remove' if the container exists.";
@@ -208,6 +236,10 @@ public class StartCommand implements Callable<Integer> {
             return "Invalid --bind '" + bind + "'.\nPass one IP address, such as 127.0.0.1, or leave --bind out to publish on every interface.";
         }
         return null;
+    }
+
+    private static boolean inlineSeccomp(String option) {
+        return option.startsWith("seccomp={") || option.startsWith("seccomp:{");
     }
 
     private static final List<String> PULL_POLICIES = List.of("always", "missing", "never");

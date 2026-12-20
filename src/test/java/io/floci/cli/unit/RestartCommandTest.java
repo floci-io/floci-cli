@@ -275,7 +275,7 @@ class RestartCommandTest {
 
     @Test
     void inlineSeccompWithAProfileFailsBeforeStoppingAnything() throws Exception {
-        writeProfile("secured", "bind: 127.0.0.2\n");
+        writeProfile("secured", "bind: 127.0.0.2\nport: 14577\nimage: custom/profile:3\npersistDir: /tmp/profile-state\n");
         DockerClient docker = new DockerClient() {
             @Override
             public Optional<RunSettings> inspectRunSettings(String name, int containerPort) {
@@ -287,6 +287,9 @@ class RestartCommandTest {
         Ran result = run(recordingRestart(docker, ran, "--profile", "secured"));
         assertEquals(2, result.exit());
         assertEquals(List.of(), ran, "validation must happen before the stop");
+        assertTrue(result.err().contains("--port 14577"), result.err());
+        assertTrue(result.err().contains("--image custom/profile:3"), result.err());
+        assertTrue(result.err().contains("--bind 127.0.0.2"), result.err());
     }
 
     /** Without one, a restart would quietly publish a loopback-only instance on every interface. */
@@ -433,8 +436,8 @@ class RestartCommandTest {
                 StartCommand real = super.buildStartCommand();
                 return new StartCommand(ProductProfile.AWS, docker) {
                     @Override
-                    public String validationError() {
-                        return real.validationError();
+                    public String restartValidationError() {
+                        return real.restartValidationError();
                     }
 
                     @Override
@@ -561,8 +564,9 @@ class RestartCommandTest {
         DockerClient seccomp = new DockerClient() {
             @Override
             public Optional<RunSettings> inspectRunSettings(String name, int containerPort) {
-                return Optional.of(new RunSettings("floci/floci:0.9", 14566, null, Map.of(),
-                        List.of("label=disable", "seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"), null));
+                return Optional.of(new RunSettings("custom/emulator:7", 14566, "/tmp/state with spaces",
+                        Map.of("FLOCI_SERVICES", "s3", "FLOCI_DOCKER_RESOURCE_NAMESPACE", "team"),
+                        List.of("label=disable", "seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"), "127.0.0.1"));
             }
 
             @Override
@@ -576,7 +580,12 @@ class RestartCommandTest {
 
         assertEquals(2, r.exit());
         assertEquals(List.of(), ran);
-        assertTrue(r.err().contains("floci stop --remove"), r.err());
+        assertTrue(r.err().contains("was left unchanged"), r.err());
+        assertTrue(r.err().contains("floci aws stop --remove"), r.err());
+        for (String flag : List.of("--port 14566", "--image custom/emulator:7", "--persist '/tmp/state with spaces'",
+                "--services s3", "--namespace team", "--bind 127.0.0.1", "--security-opt label=disable",
+                "--security-opt 'seccomp=<file>'")) assertTrue(r.err().contains(flag), r.err());
+        assertFalse(r.err().contains("SCMP_ACT_ALLOW"), r.err());
     }
 
     /**
@@ -605,8 +614,8 @@ class RestartCommandTest {
                 StartCommand real = super.buildStartCommand();
                 return new StartCommand(ProductProfile.AWS) {
                     @Override
-                    public String validationError() {
-                        return real.validationError();
+                    public String restartValidationError() {
+                        return real.restartValidationError();
                     }
 
                     @Override

@@ -512,12 +512,15 @@ labeling off for the Floci container instead:
 floci start --security-opt label=disable
 ```
 
-`--security-opt` is passed to `docker run` unchanged and can be repeated. `floci restart`
+`--security-opt` accepts `name=value`, `name:value`, or `no-new-privileges` and can be repeated.
+Malformed syntax is rejected before a container is replaced; engine-specific values are passed unchanged. `floci restart`
 passes back the security options `docker inspect` reports for the running container, including
 when `--profile` is used. The profile still controls its other settings; security options are
 retained because profiles cannot specify them. An inspected inline seccomp profile cannot be
-reused as a file path: restart stops before removing the container and explains how to provide
-the original seccomp file to `start`.
+reused as a file path: restart aborts before stopping or removing the container and explains how to provide
+the original seccomp file to `start`. The restart error provides a complete replacement command,
+including the resolved image, port, bind, persistence and other security options. The original
+container remains unchanged until you deliberately replace it.
 
 ### `floci stop` / `floci gcp stop` / `floci az stop` / `floci oci stop`
 
@@ -1053,7 +1056,7 @@ Where a command's codes carry a specific meaning a script can rely on:
 | `doctor` | every check passed (warnings allowed) | at least one check failed | `--check` names no known check |
 | `update --check` | up to date | an update is available | the check itself failed |
 | `update` | updated, or already up to date | the update failed; the binary is unchanged | `--version` is not a release version |
-| `start`, `restart` | started (and ready, unless `--detach`) | Docker, the image, the port or readiness failed, or the `--persist` directory cannot be created | `--port`, `--pull`, the namespace, the `--persist` path, a `--security-opt seccomp=` value or the `--bind` address is not valid |
+| `start`, `restart` | started (and ready, unless `--detach`) | Docker, the image, the port or readiness failed, or the `--persist` directory cannot be created | `--port`, `--pull`, the namespace, the `--persist` path, a `--security-opt` value or the `--bind` address is not valid |
 | `stop` | stopped, or was not running | no such container, or Docker failed | bad flag or profile |
 | `reset` | state reset | declined, not available on this server, no running instance to reset, or the configuration names two different servers | no terminal to ask on and no `--yes` |
 | `config validate` | no errors (warnings allowed) | errors found, or the file cannot be read | bad flag |
