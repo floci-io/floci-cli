@@ -518,7 +518,7 @@ class ResetCommandTest {
 
         assertNull(target.endpoint());
         assertTrue(target.error().contains("Container 'floci-team-b' not found, so nothing was reset."), target.error());
-        assertTrue(target.error().contains("floci status --container floci-team-b"), target.error());
+        assertTrue(target.error().contains("floci aws status --container floci-team-b"), target.error());
         assertTrue(target.error().contains("--endpoint <url>"), target.error());
     }
 

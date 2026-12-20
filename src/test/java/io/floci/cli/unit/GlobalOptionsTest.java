@@ -159,6 +159,13 @@ class GlobalOptionsTest {
         assertEquals(" --profile 'team alpha' --container floci-az-b", withContainer.instanceSelector());
     }
 
+    @Test
+    void aTypedDefaultContainerIsKeptInHints() throws Exception {
+        GlobalOptions options = azOptions(Files.createTempDirectory("selector-profiles"), "--container", "floci-az");
+        assertEquals(" --container floci-az", options.instanceSelector());
+        assertEquals(" --container floci-az", options.envLoadFlags("bash"));
+    }
+
     private static GlobalOptions azOptions(Path store, String... flags) {
         String[] args = new String[flags.length + 2];
         args[0] = "az";

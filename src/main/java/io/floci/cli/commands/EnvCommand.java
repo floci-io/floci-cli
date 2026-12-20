@@ -1,6 +1,7 @@
 package io.floci.cli.commands;
 
 import io.floci.cli.GlobalOptions;
+import io.floci.cli.ProductProfile;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.output.Ansi;
 import io.floci.cli.output.OutputFormat;
@@ -74,7 +75,7 @@ public class EnvCommand implements Callable<Integer> {
             printer.println(ShellExport.formatExport(shell, entry.getKey(), entry.getValue()));
         }
         printer.println("");
-        printer.println(Ansi.gray("# Run: " + ShellExport.loadHint(shell, "floci env" + global.envLoadFlags(shell))));
+        printer.println(Ansi.gray("# Run: " + ShellExport.loadHint(shell, ProductProfile.AWS.explicitCommandPrefix() + " env" + global.envLoadFlags(shell))));
         return 0;
     }
 

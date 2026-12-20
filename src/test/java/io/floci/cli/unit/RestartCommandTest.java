@@ -598,7 +598,7 @@ class RestartCommandTest {
         assertEquals(1, r.exit());
         assertEquals(List.of(), ran);
         assertTrue(r.err().contains("did not finish within 30s"), r.err());
-        assertTrue(r.err().contains("floci restart"), r.err());
+        assertTrue(r.err().contains("floci aws restart"), r.err());
     }
 
     /** docker inspect reports a seccomp profile file inline, which docker run does not take back. */

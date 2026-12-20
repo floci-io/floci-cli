@@ -44,7 +44,6 @@ public class FlociHttpClient {
     private final String endpoint;
     private final String query;
     private final String controlPrefix;
-    private final String commandPrefix;
     private final ProductProfile product;   // null for a bare-prefix client: no detection, no cloud check
     private final HttpClient http;
 
@@ -64,33 +63,32 @@ public class FlociHttpClient {
      * @param controlPrefix the control-plane path prefix exposed by the target server
      */
     public FlociHttpClient(String endpoint, String controlPrefix) {
-        this(endpoint, controlPrefix, "floci", null);
+        this(endpoint, controlPrefix, (ProductProfile) null);
     }
 
     /**
      * A client for {@code product}'s emulator: the {@code /_floci} contract, falling back to the
-     * product's legacy prefix when the endpoint runs an older image, and hints that name its tree.
+     * product's legacy prefix when the endpoint runs an older image, with cloud identity checks.
      */
     public FlociHttpClient(String endpoint, ProductProfile product) {
-        this(endpoint, product.controlPrefix(), product.commandPrefix(), product);
+        this(endpoint, product.controlPrefix(), product);
     }
 
     /** Injects an HTTP transport while retaining the explicit control-prefix behavior. */
     public FlociHttpClient(String endpoint, String controlPrefix, HttpClient http) {
-        this(endpoint, controlPrefix, "floci", null, http);
+        this(endpoint, controlPrefix, null, http);
     }
 
-    private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix, ProductProfile product) {
+    private FlociHttpClient(String endpoint, String controlPrefix, ProductProfile product) {
         // HTTP/1.1: the emulators speak it, and the default (HTTP/2) first tries an h2c upgrade on
         // every plain-http request. Redirects are not followed; see checkStatus.
-        this(endpoint, controlPrefix, commandPrefix, product, HttpClient.newBuilder()
+        this(endpoint, controlPrefix, product, HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(5))
                 .build());
     }
 
-    private FlociHttpClient(String endpoint, String controlPrefix, String commandPrefix, ProductProfile product, HttpClient http) {
-        this.commandPrefix = commandPrefix;
+    private FlociHttpClient(String endpoint, String controlPrefix, ProductProfile product, HttpClient http) {
         this.product = product;
         // Request paths go before an endpoint's query: http://h:1/?x=1 + /health is http://h:1/health?x=1.
         // A fragment is never sent, so it is dropped.
@@ -360,9 +358,9 @@ public class FlociHttpClient {
         } catch (FlociException e) {
             throw e;
         } catch (ConnectException e) {
-            throw new FlociException("Connection refused at " + endpoint + ". Is Floci running? Try '" + commandPrefix + " status' or '" + commandPrefix + " start'.");
+            throw new FlociException("Connection refused at " + endpoint + ".");
         } catch (Exception e) {
-            throw new FlociException("Request failed: " + e.getMessage());
+            throw requestFailed(e);
         }
     }
 
@@ -467,8 +465,7 @@ public class FlociHttpClient {
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof ConnectException) {
-                throw new FlociException("Connection refused at " + endpoint + ". Is Floci running? Try '"
-                        + commandPrefix + " status' or '" + commandPrefix + " start'.");
+                throw new FlociException("Connection refused at " + endpoint + ".");
             }
             // The request's own timeout (before headers) may fire just before the deadline above.
             if (cause instanceof HttpTimeoutException) throw timedOut(path, reported);
@@ -479,13 +476,12 @@ public class FlociHttpClient {
     private FlociException requestFailed(Throwable cause) {
         String detail = cause.getMessage();
         if (detail == null || detail.isBlank()) detail = cause.getClass().getSimpleName();
-        return new FlociException("Request failed: " + detail + "\nCheck the endpoint " + endpoint
-                + " or run '" + commandPrefix + " status'.");
+        return new FlociException("Request failed for " + endpoint + ": " + detail);
     }
 
     private FlociException timedOut(String path, Duration timeout) {
         return new FlociException("No complete response from " + endpoint + path + " within "
-                + timeout.toMillis() + " ms. Is Floci running? Try '" + commandPrefix + " status'.");
+                + timeout.toMillis() + " ms.");
     }
 
     @SuppressWarnings("unchecked")
@@ -552,8 +548,7 @@ public class FlociHttpClient {
         try {
             return MAPPER.readTree(resp.body());
         } catch (Exception e) {
-            throw new FlociException("The response from " + endpoint + path + " is not JSON, so this may not be a Floci server.\n"
-                    + "Run '" + commandPrefix + " status' to see the endpoint the emulator answers on.", resp.statusCode());
+            throw new FlociException("The response from " + endpoint + path + " is not JSON, so this may not be a Floci server.", resp.statusCode());
         }
     }
 

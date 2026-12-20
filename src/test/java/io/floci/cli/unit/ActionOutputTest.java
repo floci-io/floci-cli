@@ -395,6 +395,6 @@ class ActionOutputTest {
         assertFalse(JSON.readTree(json.out()).path("reachable").asBoolean());
         assertEquals("not found", JSON.readTree(json.out()).path("state").asText());
         assertEquals(1, text.exit());
-        assertTrue(text.out().contains("floci start"), text.out());
+        assertTrue(text.out().contains("floci aws start"), text.out());
     }
 }

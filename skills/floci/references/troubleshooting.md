@@ -97,3 +97,7 @@ lists supported operations and gaps. Report it instead of retrying.
 - `floci update --check`: `0` up to date, `1` update available, `2` the check failed.
 
 The full table is in the floci-cli README ("Exit Codes").
+
+Recovery commands name their product explicitly. Keep any `--profile`, `--container`
+and `--endpoint` selectors when copying them; they identify the same instance even
+when shell defaults point elsewhere.

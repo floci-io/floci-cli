@@ -147,7 +147,7 @@ public class GlobalOptions {
         if (profile != null) {
             selector = " --profile " + quote.apply(profile);
             if (typed("--container")) selector += " --container " + quote.apply(container);
-        } else if (!product.defaultContainer().equals(container)) {
+        } else if (typed("--container") || !product.defaultContainer().equals(container)) {
             selector = " --container " + quote.apply(container);
         }
         if (typed("--endpoint") || (profile == null && !product.defaultEndpoint().equals(endpoint))) {

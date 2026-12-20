@@ -116,7 +116,7 @@ class SnapshotCommandsTest {
         String[] r = name == null ? run("snapshot", command) : run("snapshot", command, name);
 
         assertEquals("1", r[0]);
-        assertTrue(r[2].contains("floci status --container floci-snapshot-test-none"), r[2]);
+        assertTrue(r[2].contains("floci aws status --container floci-snapshot-test-none"), r[2]);
     }
 
     /** BL-091: with --json a snapshot action prints one document saying what it did and where. */
@@ -143,4 +143,15 @@ class SnapshotCommandsTest {
         assertEquals("0", r[0], r[2]);
         assertTrue(r[1].contains("Snapshot saved: nightly"), r[1]);
     }
+    @Test
+    void aTransportFailureHasOnlyOneContextualRecoveryInstruction() {
+        server.stop(0);
+        String[] result = run("aws", "snapshot", "save", "nightly");
+        assertEquals("1", result[0]);
+        assertTrue(result[2].contains("Connection refused at http://127.0.0.1:"), result[2]);
+        assertTrue(result[2].contains("floci aws status --container floci-snapshot-test-none --endpoint http://127.0.0.1:"), result[2]);
+        assertEquals(2, result[2].split("floci aws ", -1).length, result[2]);
+        assertFalse(result[2].contains("floci status"), result[2]);
+    }
+
 }

@@ -81,6 +81,17 @@ class InstanceHintsTest {
         }
     }
     @Test
+    void anExplicitDefaultContainerIsRetainedInEveryProductHint() throws Exception {
+        for (ProductProfile product : PRODUCTS) {
+            Run result = run(new StatusCommand(product, new FakeDocker()), "--container", product.defaultContainer(),
+                    "--endpoint", "http://127.0.0.1:1");
+            assertEquals(1, result.exit());
+            assertTrue(result.out().contains(product.explicitCommandPrefix() + " start --container "
+                    + product.defaultContainer() + " --endpoint http://127.0.0.1:1"), result.out());
+        }
+    }
+
+    @Test
     void aFailedPullKeepsTheWholeStartInvocation() throws Exception {
         FakeDocker docker = new FakeDocker() {
             @Override public void pull(String image, String policy) throws DockerException { throw new DockerException("no such image"); }
@@ -90,7 +101,7 @@ class InstanceHintsTest {
                 "--image", "my image:1", "--pull", "always", "--security-opt", "label=disable",
                 "--security-opt", "seccomp=/etc/my profile.json", "--bind", "[::1]");
         assertEquals(1, start.exit());
-        assertTrue(start.err().contains("floci start --pull never --container other --port 14566 --image 'my image:1'"
+        assertTrue(start.err().contains("floci aws start --pull never --container other --port 14566 --image 'my image:1'"
                 + " --security-opt label=disable --security-opt 'seccomp=/etc/my profile.json' --bind '[::1]'"), start.err());
     }
     @Test
@@ -158,11 +169,11 @@ class InstanceHintsTest {
     void aProfileThatAsksForJsonStillGetsALoadableHint() throws Exception {
         Files.writeString(temp.resolve("json.yaml"), "container: other\nendpoint: http://127.0.0.1:1\noutput: json\n");
         String out = run(new EnvCommand(new FakeDocker()), "--profile", "json", "-o", "text").out();
-        assertTrue(out.contains("eval \"$(floci env --profile json -o text)\""), out);
+        assertTrue(out.contains("eval \"$(floci aws env --profile json -o text)\""), out);
     }
     @Test
-    void aLoadHintWithoutAProfileStaysBare() throws Exception {
-        assertTrue(run(new EnvCommand(new FakeDocker())).out().contains("eval \"$(floci env)\""));
+    void aLoadHintWithoutAProfileNamesItsProduct() throws Exception {
+        assertTrue(run(new EnvCommand(new FakeDocker())).out().contains("eval \"$(floci aws env)\""));
     }
 
     @Test
