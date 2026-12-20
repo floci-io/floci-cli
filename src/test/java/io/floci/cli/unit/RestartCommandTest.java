@@ -292,6 +292,49 @@ class RestartCommandTest {
         assertTrue(result.err().contains("--bind 127.0.0.2"), result.err());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid-local-path", "relative-remote-path", "invalid-bind"})
+    void inlineSeccompRecoveryRequiresValidRemainingSettings(String scenario) throws Exception {
+        String profile = switch (scenario) {
+            case "invalid-local-path" -> "persistDir: \"bad\\0path\"\n";
+            case "relative-remote-path" -> "persistDir: ./state\n";
+            default -> "bind: '[[::1]]'\n";
+        };
+        writeProfile("invalid-secured", profile);
+        for (ProductProfile product : List.of(ProductProfile.AWS, ProductProfile.GCP, ProductProfile.AZ, ProductProfile.OCI)) {
+            DockerClient docker = new DockerClient(tempDir.resolve("no-docker").toString()) {
+                @Override
+                public DockerHost daemonHost() {
+                    return scenario.equals("relative-remote-path")
+                            ? new DockerHost(Kind.TCP, null, "tcp://build-host:2375")
+                            : new DockerHost(Kind.UNIX, "/tmp/docker.sock", "unix:///tmp/docker.sock");
+                }
+
+                @Override
+                public Optional<RunSettings> inspectRunSettings(String name, int containerPort) {
+                    return Optional.of(new RunSettings(product.defaultImageRef(), product.defaultPort(), null, Map.of(),
+                            List.of("seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"), null));
+                }
+
+                @Override
+                public void stopContainer(String name, int timeout) { fail("must not stop the container"); }
+
+                @Override
+                public void removeContainer(String name) { fail("must not remove the container"); }
+            };
+            RestartCommand restart = new RestartCommand(product, docker);
+            new CommandLine(restart).setDefaultValueProvider(new ProfileDefaultValueProvider(new ProfileStore(tempDir)))
+                    .parseArgs("--profile", "invalid-secured");
+            Ran result = run(restart);
+            assertEquals(2, result.exit(), result.err());
+            String expected = scenario.equals("invalid-bind") ? "Invalid --bind"
+                    : scenario.equals("relative-remote-path") ? "--persist must be an absolute path" : "Invalid persist directory";
+            assertTrue(result.err().contains(expected), result.err());
+            assertFalse(result.err().contains("stop --remove"), result.err());
+            assertFalse(result.err().contains("then:"), result.err());
+        }
+    }
+
     /** Without one, a restart would quietly publish a loopback-only instance on every interface. */
     @Test
     void withoutAProfileTheRecordedAddressCarriesOver() throws Exception {

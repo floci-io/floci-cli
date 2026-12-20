@@ -216,9 +216,16 @@ public class StartCommand implements Callable<Integer> {
                 return "Invalid --security-opt value.\nUse name=value, name:value, or no-new-privileges.";
             }
         }
+        // A blank one too: '--bind "$ADDR"' with ADDR unset must not mean every interface.
+        if (bind != null && bindHost() == null) {
+            return "Invalid --bind '" + bind + "'.\nPass one IP address, such as 127.0.0.1, or leave --bind out to publish on every interface.";
+        }
         // Inspect returns file contents, not a reusable filename. Never stop before the user fixes it.
         if (securityOpts.stream().anyMatch(StartCommand::inlineSeccomp)) {
             if (restart) {
+                // Recovery resolves the persist source, so reject unusable paths before formatting it.
+                String invalidPath = persistPathError();
+                if (invalidPath != null) return invalidPath;
                 List<String> corrected = securityOpts.stream()
                         .map(option -> inlineSeccomp(option) ? "seccomp=<file>" : option).toList();
                 return "The container was left unchanged: its seccomp profile was reported inline.\n"
@@ -230,10 +237,6 @@ public class StartCommand implements Callable<Integer> {
             return "--security-opt seccomp= takes the path of a profile file, not the profile itself.\n"
                     + "Run '" + prefix + " start" + global.instanceSelector() + " --security-opt seccomp=<file>', after '"
                     + prefix + " stop" + global.instanceSelector() + " --remove' if the container exists.";
-        }
-        // A blank one too: '--bind "$ADDR"' with ADDR unset must not mean every interface.
-        if (bind != null && bindHost() == null) {
-            return "Invalid --bind '" + bind + "'.\nPass one IP address, such as 127.0.0.1, or leave --bind out to publish on every interface.";
         }
         return null;
     }
