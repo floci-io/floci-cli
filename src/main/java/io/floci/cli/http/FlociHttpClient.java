@@ -51,6 +51,7 @@ public class FlociHttpClient {
     private volatile Boolean legacy;
     // the same, for the az reset path alone
     private volatile Boolean legacyReset;
+    private volatile boolean legacyCertificate;
 
     public FlociHttpClient(String endpoint) {
         this(endpoint, DEFAULT_CONTROL_PREFIX);
@@ -111,7 +112,7 @@ public class FlociHttpClient {
      * some control call went to a legacy path. {@code doctor} turns this into an upgrade warning.
      */
     public boolean usedLegacyFallback() {
-        return Boolean.TRUE.equals(legacy) || Boolean.TRUE.equals(legacyReset);
+        return Boolean.TRUE.equals(legacy) || Boolean.TRUE.equals(legacyReset) || legacyCertificate;
     }
 
     // ---- contract detection -----------------------------------------------------------------
@@ -323,14 +324,23 @@ public class FlociHttpClient {
      * which serves it only with TLS enabled; a 404 becomes {@link TlsUnavailableException}.
      */
     public String tlsCert() throws FlociException {
-        String path = prefix() + "/tls-cert";
+        String path = legacyCertificate ? controlPrefix + "/ca.pem" : prefix() + "/tls-cert";
+        Duration total = Duration.ofSeconds(10);
+        long deadline = deadlineIn(total);
         try {
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(url(path))
-                    .timeout(Duration.ofSeconds(10))
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> resp = certificateResponse(path, total, total);
+            // Before the shared contract, AWS exposed only ca.pem. An explicit TLS-off
+            // answer already speaks the contract and must not trigger this compatibility request.
+            if (resp.statusCode() == 404 && product != null && "aws".equals(product.name())
+                    && !legacyCertificate && !lenientJson(resp.body()).has("tlsEnabled")) {
+                String fallback = controlPrefix + "/ca.pem";
+                HttpResponse<String> certificate = certificateResponse(fallback, remaining(deadline, fallback, total), total);
+                if (certificate.statusCode() != 404) {
+                    path = fallback;
+                    resp = certificate;
+                    legacyCertificate = true;
+                }
+            }
             if (resp.statusCode() == 404) {
                 String message = "";
                 try {
@@ -353,6 +363,12 @@ public class FlociHttpClient {
         } catch (Exception e) {
             throw new FlociException("Request failed: " + e.getMessage());
         }
+    }
+
+    /** Certificate endpoints serve PEM, so the JSON request helper's Accept header is inappropriate. */
+    private HttpResponse<String> certificateResponse(String path, Duration timeout, Duration total) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder().uri(url(path)).timeout(timeout).GET().build();
+        return exchange(request, HttpResponse.BodyHandlers.ofString(), path, timeout, total);
     }
 
     /**

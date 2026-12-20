@@ -36,3 +36,31 @@ jobs:
 
       - name: Run integration tests
         run: mvn test -Pintegration -B
+
+  control-plane:
+    name: Control plane (${{ matrix.image-set }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image-set: [contract, legacy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: temurin
+          cache: maven
+      - name: Pull pinned contract images
+        env:
+          IMAGE_SET: ${{ matrix.image-set }}
+        run: |
+          column=2
+          if [ "$IMAGE_SET" = legacy ]; then column=3; fi
+          awk -v col="$column" '!/^#/ && NF { print $col }' src/test/resources/contracts/control-plane-images.tsv |
+            while IFS= read -r image; do
+              docker pull "$image" || exit 1
+            done
+      - name: Exercise the control-plane contract
+        run: mvn test -Pintegration -B -Dtest=ControlPlaneImageIntegrationTest -Dfloci.test.imageSet=${{ matrix.image-set }}
