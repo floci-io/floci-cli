@@ -128,9 +128,15 @@ remote daemons), derives the namespace and waits.
      start on Docker's default bridge, where the app cannot resolve them.
 5. **Validate**: `docker compose -f <file> config -q`, and when floci-cli is installed,
    `floci <tree> config validate -f <file>` (checks image, port mapping, socket and
-   persistence; it looks at one emulator service per run).
+   persistence for every matching emulator service of the selected product).
 6. **Run**: `docker compose up -d --wait`, then check the health URL from the host, e.g.
    `curl -fsS http://localhost:4566/_floci/health`.
+
+`floci aws config validate -f compose.yml` checks every matching AWS emulator service.
+Use `floci gcp config validate`, `floci az config validate` or `floci oci config validate` for the other products.
+Multi-service structured reports add a `services` array and retain the first-match `service`
+field. Resolve warnings about unknown image repositories or container-port expressions before
+relying on those checks; any confirmed service error exits 1.
 
 `HOSTNAME` is a trade-off: with it set, returned URLs (for example an SQS `QueueUrl` of
 `http://floci:4566/...`) resolve from other containers but not from the host. Host tools can
@@ -197,9 +203,3 @@ The templates pair canonical `<P>DOCKER_NETWORK` with its legacy
 networks: older pinned images read the alias, while images using shared core
 configuration prefer the canonical key. The alias can be removed once the minimum
 supported image understands the canonical key.
-
-`floci aws config validate -f compose.yml` checks every matching AWS emulator service.
-Use `floci gcp config validate`, `floci az config validate` or `floci oci config validate` for the other products.
-Multi-service structured reports add a `services` array and retain the first-match `service`
-field. Resolve warnings about unknown image repositories or container-port expressions before
-relying on those checks; any confirmed service error exits 1.
