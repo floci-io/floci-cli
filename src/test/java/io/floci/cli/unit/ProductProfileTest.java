@@ -3,12 +3,20 @@ package io.floci.cli.unit;
 import io.floci.cli.ProductProfile;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Pins every field of the four product constants — the drift firewall for the unified tree. */
 class ProductProfileTest {
+
+    @Test
+    void everyRecoveryPrefixNamesItsProduct() {
+        for (ProductProfile product : List.of(ProductProfile.AWS, ProductProfile.GCP, ProductProfile.AZ, ProductProfile.OCI)) {
+            assertEquals(product.explicitCommandPrefix(), product.commandPrefix());
+        }
+    }
 
     @Test
     void aws() {
@@ -24,7 +32,7 @@ class ProductProfileTest {
         assertNull(ProductProfile.AWS.legacyControlPrefix());
         assertEquals("2.6.0", ProductProfile.AWS.contractRelease());
         assertEquals("floci", ProductProfile.AWS.emulatorName());
-        assertEquals("floci", ProductProfile.AWS.commandPrefix());
+        assertEquals("floci aws", ProductProfile.AWS.commandPrefix());
         assertEquals("floci aws", ProductProfile.AWS.explicitCommandPrefix());
         assertEquals(Map.of(), ProductProfile.AWS.startEnv());
     }

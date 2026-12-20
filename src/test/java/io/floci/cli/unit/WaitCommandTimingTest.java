@@ -238,7 +238,7 @@ class WaitCommandTimingTest {
 
             assertEquals(1, r.exit());
             assertTrue(r.err().contains("Timed out waiting for service 'sqs' after 300ms: Floci AWS answered without it, so the service is likely switched off or unknown.\n"
-                    + "Run 'floci services --endpoint " + endpoint + "' to see which are enabled."), r.err());
+                    + "Run 'floci aws services --endpoint " + endpoint + "' to see which are enabled."), r.err());
         } finally {
             server.stop(0);
         }
@@ -271,7 +271,7 @@ class WaitCommandTimingTest {
 
             assertEquals(1, r.exit());
             assertTrue(r.err().contains("Timed out waiting for Floci AWS after 300ms.\n"
-                    + "Is the container running? Try 'floci status --endpoint " + endpoint + "'."), r.err());
+                    + "Is the container running? Try 'floci aws status --endpoint " + endpoint + "'."), r.err());
         } finally {
             server.stop(0);
         }
@@ -284,7 +284,7 @@ class WaitCommandTimingTest {
 
         assertEquals(1, r.exit());
         assertTrue(r.err().contains("Timed out waiting for Floci AWS after 300ms.\n"
-                + "Is the container running? Try 'floci status --endpoint " + endpoint + "'."), r.err());
+                + "Is the container running? Try 'floci aws status --endpoint " + endpoint + "'."), r.err());
     }
 
     private static HttpServer answering(String body) throws Exception {

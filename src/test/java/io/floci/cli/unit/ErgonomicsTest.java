@@ -287,7 +287,7 @@ class ErgonomicsTest {
 
         assertEquals(1, r.exit());
         assertTrue(r.err().contains("Profile 'nope' not found."), r.err());
-        assertTrue(r.err().contains("floci config profile create nope"), r.err());
+        assertTrue(r.err().contains("floci aws config profile create nope"), r.err());
     }
 
     @Test
@@ -300,7 +300,7 @@ class ErgonomicsTest {
 
         assertEquals(1, r.exit());
         assertTrue(r.err().contains("Profile 'dev' is no longer valid"), r.err());
-        assertTrue(r.err().contains("floci config profile edit dev"), r.err());
+        assertTrue(r.err().contains("floci aws config profile edit dev"), r.err());
     }
 
     /** A profile that does not parse, or holds YAML's "nothing", can still be opened and repaired. */
@@ -358,7 +358,7 @@ class ErgonomicsTest {
 
         assertTrue(warning.contains("server " + version + " is older than 1.5.0"), warning);
         assertTrue(warning.contains("docker pull floci/floci:latest"), warning);
-        assertTrue(warning.contains("then run 'floci restart'."), warning);
+        assertTrue(warning.contains("then run 'floci aws restart'."), warning);
     }
 
     @ParameterizedTest
@@ -381,9 +381,9 @@ class ErgonomicsTest {
     void theHintSelectsTheSameInstance() {
         String warning = ServerCompatibility.warning(ProductProfile.AWS, "1.4.0", " --profile dev").orElseThrow();
 
-        assertTrue(warning.contains("then run 'floci restart --profile dev'."), warning);
+        assertTrue(warning.contains("then run 'floci aws restart --profile dev'."), warning);
         // The way out for a pinned tag acts on the same instance too.
-        assertTrue(warning.contains("floci stop --remove --profile dev"), warning);
+        assertTrue(warning.contains("floci aws stop --remove --profile dev"), warning);
     }
 
     /** restart keeps the image reference, so the hint says what to do when that reference is the old tag. */
@@ -413,7 +413,7 @@ class ErgonomicsTest {
                     "--endpoint", "http://127.0.0.1:" + server.getAddress().getPort());
 
             assertTrue(r.err().contains("server 1.4.0 is older than 1.5.0"), r.err());
-            assertTrue(r.err().contains("floci restart --container floci-ergonomics-none"), r.err());
+            assertTrue(r.err().contains("floci aws restart --container floci-ergonomics-none"), r.err());
             assertTrue(r.out().strip().startsWith("{") && r.out().strip().endsWith("}"), r.out());
             assertFalse(r.out().contains("older than"), r.out());
         } finally {

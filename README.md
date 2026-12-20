@@ -823,6 +823,10 @@ Health, info, init, reset and TLS certificate requests use the same `/_floci/*` 
 for every product. Older AWS images that lack `/_floci/tls-cert` can still return the CA
 through `/_floci/ca.pem`; an explicit TLS-disabled response is final.
 
+Recovery hints always name the product explicitly, including `floci aws`, and retain
+the selected profile, container and endpoint. Changing the default product does not change
+the target of a copied recovery command.
+
 Reset never guesses which server to wipe:
 
 - An `--endpoint` you type is used as given.

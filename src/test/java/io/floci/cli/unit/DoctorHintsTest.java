@@ -95,7 +95,7 @@ class DoctorHintsTest {
     }
 
     @Test
-    void httpClientErrorsNameTheProductTree() throws Exception {
+    void transportErrorsDescribeTheEndpointWithoutChoosingAnInstance() throws Exception {
         // A port that was just bound and released: nothing listens there, so the connection is refused.
         int closed;
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
@@ -106,12 +106,13 @@ class DoctorHintsTest {
                 () -> new FlociHttpClient("http://127.0.0.1:" + closed, ProductProfile.AZ).health());
 
         assertTrue(e.getMessage().contains("Connection refused"), e.getMessage());
-        assertTrue(e.getMessage().contains("floci az start"), e.getMessage());
+        assertTrue(e.getMessage().contains("http://127.0.0.1:" + closed), e.getMessage());
+        assertFalse(e.getMessage().contains("floci "), e.getMessage());
     }
 
     /** A request that times out names the product's own status command, like the refused one. */
     @Test
-    void httpClientTimeoutsNameTheProductTree() throws Exception {
+    void transportTimeoutsLeaveRecoveryInstructionsToTheCommand() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", exchange -> {
@@ -128,7 +129,8 @@ class DoctorHintsTest {
 
             FlociException e = assertThrows(FlociException.class, () -> client.health(Duration.ofMillis(200)));
 
-            assertTrue(e.getMessage().contains("floci gcp status"), e.getMessage());
+            assertTrue(e.getMessage().contains("within 200 ms"), e.getMessage());
+            assertFalse(e.getMessage().contains("floci "), e.getMessage());
             assertFalse(e.getMessage().contains("'floci status'"), e.getMessage());
         } finally {
             release.countDown();

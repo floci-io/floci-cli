@@ -33,9 +33,9 @@ public record ProductProfile(
         return envPrefix + "_" + suffix;
     }
 
-    /** Command prefix for hint strings: "floci" for aws (the bare tree), "floci gcp" otherwise. */
+    /** Explicit product prefix for copyable hints, independent of the configured default. */
     public String commandPrefix() {
-        return "aws".equals(name) ? "floci" : "floci " + name;
+        return explicitCommandPrefix();
     }
 
     /** Always names the tree: a bare {@code floci} goes to whatever default product is configured. */

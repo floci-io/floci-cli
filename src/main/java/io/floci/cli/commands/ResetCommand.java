@@ -282,7 +282,7 @@ public class ResetCommand implements Callable<Integer> {
                 printer.error("Resetting state is not available on this " + profile.displayName() + " server version.\n"
                         + "Restart it without --persist for a clean state, or track progress: " + profile.serverRepo() + "/issues");
             } else {
-                // Connection errors already say what to do; others get the status hint.
+                // The command layer supplies the selected product and instance.
                 printer.error("Failed to reset " + profile.displayName() + ": " + e.getMessage(),
                         "Run '" + profile.commandPrefix() + " status" + global.instanceSelector() + "' to check the emulator.");
             }

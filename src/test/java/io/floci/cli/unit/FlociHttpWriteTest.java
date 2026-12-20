@@ -130,7 +130,7 @@ class FlociHttpWriteTest {
         FlociException failure = assertThrows(FlociException.class,
                 () -> write(new FlociHttpClient(endpoint), method));
         assertTrue(failure.getMessage().contains("Connection refused at " + endpoint), failure.getMessage());
-        assertTrue(failure.getMessage().contains("floci status"), failure.getMessage());
+        assertFalse(failure.getMessage().contains("floci "), failure.getMessage());
         assertFalse(failure.getMessage().contains("null"), failure.getMessage());
     }
     /** Records cancellation requests on futures backed by a real client and local server. */

@@ -300,7 +300,7 @@ class ServicesErrorTest {
 
         assertEquals(1, r.exit());
         assertEquals(List.of("Error: The response from " + endpoint() + "/_floci/health is not JSON, so this may not be a Floci server.",
-                "Run 'floci status' to see the endpoint the emulator answers on."), r.err());
+                "Run 'floci aws status --endpoint " + endpoint() + "' to check the emulator."), r.err());
     }
 
     /** An endpoint with a newline fails before any request: nothing answered. */
