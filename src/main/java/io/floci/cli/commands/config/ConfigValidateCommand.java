@@ -95,7 +95,8 @@ public class ConfigValidateCommand implements Callable<Integer> {
         }
 
         printer.println(Ansi.bold("Validating") + " " + composeFile
-                + (report.service() == null ? "" : Ansi.gray("  (service: " + report.service() + ")")));
+                + (report.service() == null ? "" : Ansi.gray(report.services().isEmpty() ? "  (service: " + report.service() + ")"
+                        : "  (services: " + String.join(", ", report.services().stream().map(ComposeCheck.Report::service).toList()) + ")")));
         printer.println("");
 
         for (String issue : report.errors()) {
@@ -123,6 +124,11 @@ public class ConfigValidateCommand implements Callable<Integer> {
         out.put("valid", report.valid());
         out.put("errors", report.errors());
         out.put("warnings", report.warnings());
+        if (!report.services().isEmpty()) {
+            out.put("services", report.services().stream().map(item -> Map.of(
+                    "service", item.service(), "valid", item.valid(),
+                    "errors", item.errors(), "warnings", item.warnings())).toList());
+        }
         return out;
     }
 

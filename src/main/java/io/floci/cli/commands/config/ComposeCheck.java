@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * What {@code config validate} finds in a Compose file. It reads the parsed document and looks
- * at the one service that runs the product's emulator, so a port or a volume on some other
+ * at each matching service that runs the product's emulator, so a port or a volume on some other
  * service is never taken for the emulator's.
  */
 public final class ComposeCheck {
@@ -32,7 +32,16 @@ public final class ComposeCheck {
      * The findings for one file. {@code service} is the Compose service that was checked, or null
      * when none could be told apart as the emulator's.
      */
-    public record Report(String service, List<String> errors, List<String> warnings) {
+    public record Report(String service, List<String> errors, List<String> warnings, List<Report> services) {
+        public Report(String service, List<String> errors, List<String> warnings) {
+            this(service, errors, warnings, List.of());
+        }
+
+        public Report {
+            errors = List.copyOf(errors);
+            warnings = List.copyOf(warnings);
+            services = List.copyOf(services);
+        }
 
         public boolean valid() {
             return errors.isEmpty();
@@ -63,27 +72,40 @@ public final class ComposeCheck {
         }
 
         String ghcrImage = "ghcr.io/floci-io/" + profile.image().substring(profile.image().indexOf('/') + 1);
-        Map.Entry<String, JsonNode> found = null;
+        List<Map.Entry<String, JsonNode>> found = new ArrayList<>();
         for (Map.Entry<String, JsonNode> service : services.properties()) {
             String repository = repositoryOf(service.getValue().path("image").asText(""));
+            if (repository.contains("$")) {
+                warnings.add(service.getKey() + ": Image repository is unresolved; cannot determine whether it runs "
+                        + profile.displayName());
+            }
             if (repository.equals(profile.image()) || repository.equals("docker.io/" + profile.image())
-                    || repository.equals(ghcrImage)) {
-                found = service;
-                break;
-            }
+                    || repository.equals(ghcrImage)) found.add(service);
         }
-        if (found == null) {
-            warnings.add(profile.displayName() + " image reference not detected — ensure your service uses "
+        if (found.isEmpty()) {
+            warnings.add(profile.displayName() + " image reference not detected: ensure your service uses "
                     + profile.image() + " or " + ghcrImage);
-            // With one service there is no doubt which one is meant (a locally built image, a
-            // mirror); with several, checking the wrong one would only mislead.
-            if (services.size() != 1) {
-                return new Report(null, errors, warnings);
-            }
-            found = services.properties().iterator().next();
+            if (services.size() != 1) return new Report(null, errors, warnings);
+            found.add(services.properties().iterator().next());
         }
+        List<Report> reports = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> entry : found) {
+            reports.add(analyzeService(entry.getKey(), entry.getValue(), profile, dockerSockRequired,
+                    dockerSockNeededFor, baseDir));
+        }
+        boolean multiple = reports.size() > 1;
+        for (Report report : reports) {
+            String prefix = multiple ? report.service() + ": " : "";
+            report.errors().forEach(error -> errors.add(prefix + error));
+            report.warnings().forEach(warning -> warnings.add(prefix + warning));
+        }
+        return new Report(reports.getFirst().service(), errors, warnings, multiple ? reports : List.of());
+    }
 
-        JsonNode service = found.getValue();
+    private static Report analyzeService(String name, JsonNode service, ProductProfile profile,
+                                         boolean dockerSockRequired, String dockerSockNeededFor, Path baseDir) {
+        List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         List<Mount> mounts = mounts(service.path("volumes"));
         mounts.addAll(tmpfsMounts(service.path("tmpfs")));
         Map<String, String> environment = environment(service.path("environment"));
@@ -98,7 +120,9 @@ public final class ComposeCheck {
 
         // With host networking the container's ports are the host's; there is nothing to map.
         if (!"host".equals(service.path("network_mode").asText("")) && !publishes(service.path("ports"), port)) {
-            errors.add("No port mapping for " + port + " found — " + profile.displayName() + " listens on " + port
+            if (unresolvedPort(service.path("ports"), port)) {
+                warnings.add("Port mapping for " + port + " is unresolved: validate the rendered Compose configuration");
+            } else errors.add("No port mapping for " + port + " found — " + profile.displayName() + " listens on " + port
                     + " inside the container; map any host port to it, for example \"" + port + ":" + port + "\"");
         }
 
@@ -112,7 +136,7 @@ public final class ComposeCheck {
                     + ", the oldest version this CLI supports — use a newer tag");
         }
 
-        return new Report(found.getKey(), errors, warnings);
+        return new Report(name, errors, warnings);
     }
 
     private static void checkStorage(JsonNode service, Map<String, String> environment, List<Mount> mounts,
@@ -200,20 +224,53 @@ public final class ComposeCheck {
     /** {@code registry/name:tag@digest} without its tag and digest. */
     public static String repositoryOf(String image) {
         String reference = image.strip();
-        int digest = reference.indexOf('@');
+        int digest = outsideDelimiter(reference, '@');
         if (digest >= 0) reference = reference.substring(0, digest);
-        int colon = reference.lastIndexOf(':');
+        int colon = outsideDelimiter(reference, ':');
         // A colon before the last slash is a registry port, not a tag.
-        return colon > reference.lastIndexOf('/') ? reference.substring(0, colon) : reference;
+        return colon > outsideDelimiter(reference, '/') ? reference.substring(0, colon) : reference;
     }
 
     /** The tag of an image reference, or an empty string when it has none. */
     public static String tagOf(String image) {
         String reference = image.strip();
-        int digest = reference.indexOf('@');
+        int digest = outsideDelimiter(reference, '@');
         if (digest >= 0) reference = reference.substring(0, digest);
-        int colon = reference.lastIndexOf(':');
-        return colon > reference.lastIndexOf('/') ? reference.substring(colon + 1) : "";
+        int colon = outsideDelimiter(reference, ':');
+        return colon > outsideDelimiter(reference, '/') ? reference.substring(colon + 1) : "";
+    }
+
+    /** Colons/slashes inside Compose expressions belong to their value, not to the reference syntax. */
+    private static int outsideDelimiter(String text, char delimiter) {
+        int depth = 0;
+        int last = -1;
+        for (int i = 0; i < text.length(); i++) {
+            char current = text.charAt(i);
+            if (current == '$' && i + 1 < text.length() && text.charAt(i + 1) == '{') {
+                depth++;
+                i++;
+            } else if (current == '}' && depth > 0) {
+                depth--;
+            } else if (depth == 0 && current == delimiter) {
+                last = i;
+            }
+        }
+        return last;
+    }
+
+    private static boolean unresolvedPort(JsonNode ports, int port) {
+        for (JsonNode entry : ports) {
+            String text = entry.asText("").strip();
+            int slash = outsideDelimiter(text, '/');
+            String protocol = entry.isObject() ? entry.path("protocol").asText("")
+                    : slash < 0 ? "" : text.substring(slash + 1);
+            if (slash >= 0) text = text.substring(0, slash);
+            String target = entry.isObject() ? entry.path("target").asText("")
+                    : text.substring(outsideDelimiter(text, ':') + 1);
+            if (isTcp(protocol) && target.contains("$")) return true;
+            if (protocol.contains("$") && (target.contains("$") || inRange(target, port))) return true;
+        }
+        return false;
     }
 
     /**
@@ -228,10 +285,10 @@ public final class ComposeCheck {
                 continue;
             }
             String text = entry.asText("").strip();
-            int slash = text.indexOf('/');
+            int slash = outsideDelimiter(text, '/');
             String protocol = slash >= 0 ? text.substring(slash + 1) : "";
             if (slash >= 0) text = text.substring(0, slash);
-            String container = text.substring(text.lastIndexOf(':') + 1);
+            String container = text.substring(outsideDelimiter(text, ':') + 1);
             if (isTcp(protocol) && inRange(container, port)) return true;
         }
         return false;

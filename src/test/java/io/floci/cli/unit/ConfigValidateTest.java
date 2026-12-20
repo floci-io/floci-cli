@@ -67,8 +67,7 @@ class ConfigValidateTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"\"4566:8080\"", "\"8080:8080\"", "\"45660:45660\"", "8080", "{target: 8080, published: 4566}",
-            "\"${HOST_PORT}:${CONTAINER_PORT}\""})
+    @ValueSource(strings = {"\"4566:8080\"", "\"8080:8080\"", "\"45660:45660\"", "8080", "{target: 8080, published: 4566}"})
     void aMappingThatDoesNotReachTheEmulatorPortIsAnError(String ports) throws Exception {
         List<String> errors = aws(service(ports, "")).errors();
 
@@ -441,6 +440,45 @@ class ConfigValidateTest {
         ComposeCheck.Report r = aws(compose);
         assertFalse(r.valid());
         assertTrue(r.errors().getFirst().contains("Missing /var/run/docker.sock"), r.errors().toString());
+    }
+
+    @Test
+    void everyMatchingServiceIsValidated() throws Exception {
+        ComposeCheck.Report r = aws("""
+                services:
+                  first:
+                    image: floci/floci:latest
+                    ports: ["4566:4566"]
+                    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+                  second:
+                    image: floci/floci:latest
+                """);
+        assertFalse(r.valid());
+        assertEquals("first", r.service());
+        assertTrue(r.errors().stream().allMatch(error -> error.startsWith("second:")), r.errors().toString());
+    }
+
+    @Test
+    void aVariableTagStillIdentifiesALiteralRepository() throws Exception {
+        ComposeCheck.Report r = aws("""
+                services:
+                  floci:
+                    image: floci/floci:${VERSION:-latest}
+                  app:
+                    image: redis:7
+                """);
+        assertEquals("floci", r.service());
+        assertFalse(r.valid());
+        assertFalse(r.warnings().toString().contains("not detected"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"4566:${PORT:-4566}\"", "\"${HOST_PORT}:${CONTAINER_PORT}\"",
+            "{target: '${PORT}', published: 4566}"})
+    void unresolvedTcpTargetsAreWarningsRatherThanDefiniteMissingPorts(String mapping) throws Exception {
+        ComposeCheck.Report r = aws(service(mapping, ""));
+        assertTrue(r.valid(), r.errors().toString());
+        assertTrue(r.warnings().stream().anyMatch(w -> w.contains("unresolved")), r.warnings().toString());
     }
 
     // ---- image ---------------------------------------------------------------------------------
@@ -860,6 +898,7 @@ class ConfigValidateTest {
         assertEquals(1, json.path("errors").size());
         assertEquals(1, json.path("warnings").size());
         assertFalse(r.out().contains("Validating"), "no text banner in structured output");
+        assertFalse(json.has("services"), "single-service schema stays unchanged");
     }
 
     @Test
@@ -910,4 +949,69 @@ class ConfigValidateTest {
         assertEquals(0, json.path("warnings").size());
         assertEquals("", r.err());
     }
+    @Test
+    void multiServiceReportsKeepLegacyFieldsAndValidateEveryProductIndependently() throws Exception {
+        for (ProductProfile product : List.of(ProductProfile.AWS, ProductProfile.GCP, ProductProfile.AZ, ProductProfile.OCI)) {
+            String contents = """
+                    x-emulator: &emulator
+                      image: %s:${VERSION:-${FALLBACK:-latest}}
+                      ports: ["${HOST_PORT:-12345}:%d"]
+                      volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+                    services:
+                      first:
+                        <<: *emulator
+                      second:
+                        <<: *emulator
+                        ports: ["8080:8080"]
+                      unrelated:
+                        image: %s:latest
+                    """.formatted(product.image(), product.defaultPort(),
+                            product.equals(ProductProfile.AWS) ? ProductProfile.GCP.image() : ProductProfile.AWS.image());
+            Path file = Files.writeString(tempDir.resolve("multi.yml"), contents);
+            Run result = run(product.name().toLowerCase(), "config", "validate", "-f", file.toString(), "-o", "json");
+            assertEquals(1, result.exit(), result.out() + result.err());
+            JsonNode json = new ObjectMapper().readTree(result.out());
+            assertEquals("first", json.path("service").asText());
+            assertFalse(json.path("valid").asBoolean());
+            assertEquals(2, json.path("services").size(), result.out());
+            assertTrue(json.path("services").get(0).path("valid").asBoolean(), result.out());
+            assertFalse(json.path("services").get(1).path("valid").asBoolean(), result.out());
+            assertTrue(json.path("errors").get(0).asText().startsWith("second: "), result.out());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"floci/floci:${VERSION:-registry:5000/tag}", "docker.io/floci/floci:${VERSION:-latest}",
+            "ghcr.io/floci-io/floci@sha256:abcdef"})
+    void literalRepositoriesRemainDiscoverableWithVariableTagsOrDigests(String image) throws Exception {
+        ComposeCheck.Report report = aws("services:\n  emulator:\n    image: " + image
+                + "\n  unrelated:\n    image: registry:5000/other:latest\n");
+        assertEquals("emulator", report.service());
+        assertFalse(report.valid());
+    }
+
+    @Test
+    void anUnknownRepositoryDoesNotSelectAnUnrelatedService() throws Exception {
+        ComposeCheck.Report report = aws("services:\n  unknown:\n    image: ${REPOSITORY:-floci/floci}:latest"
+                + "\n  unrelated:\n    image: nginx\n");
+        assertNull(report.service());
+        assertTrue(report.valid());
+        assertFalse(report.warnings().isEmpty());
+    }
+
+    @Test
+    void aKnownUdpMappingCannotBecomeTcpThroughAnUnknownTarget() throws Exception {
+        assertFalse(aws(service("\"12345:${TARGET:-4566}/udp\"", "")).valid());
+        assertFalse(aws(service("{target: \"${TARGET}\", protocol: udp}", "")).valid());
+        assertTrue(aws(service("{target: 4566, protocol: \"${PROTOCOL}\"}", "")).valid());
+    }
+
+    @Test
+    void unresolvedRepositoriesAreReportedAlongsideRecognizedServices() throws Exception {
+        ComposeCheck.Report report = aws("services:\n  known:\n    image: floci/floci:latest"
+                + "\n  unknown:\n    image: ${IMAGE}\n");
+        assertEquals("known", report.service());
+        assertTrue(report.warnings().stream().anyMatch(warning -> warning.startsWith("unknown: Image repository")));
+    }
+
 }
