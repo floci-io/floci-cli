@@ -857,8 +857,8 @@ Each product tree has its own `config show|validate|profile` (`floci gcp config 
 uses that product's defaults; `config default-product` is available through bare `floci config`
 and `floci aws config`, but not through the GCP, Azure, or OCI config trees.
 
-`config validate` reads the Compose file and checks the service that runs the emulator (found by
-its image; a file with a single service is checked whatever its image is):
+`config validate` reads the Compose file and checks every service running the selected product
+(found by its image repository, including variable tags; a file with a single service is checked whatever its image is):
 
 | Check | Result when it fails |
 |---|---|
@@ -869,7 +869,11 @@ its image; a file with a single service is checked whatever its image is):
 | The image tag is not older than the oldest version this CLI supports (AWS tree) | warning |
 
 It exits 1 when there is an error and 0 otherwise. `-o json` and `-o yaml` print
-`file`, `service`, `valid`, `errors` and `warnings`, also for a file that cannot be parsed. An
+`file`, `service`, `valid`, `errors` and `warnings`, also for a file that cannot be parsed.
+For multiple matching services, `services` adds one report per service with `service`, `valid`,
+`errors` and `warnings`; the legacy scalar `service` remains the first match. Aggregate findings
+name their service, and any service error makes the file invalid. Unresolved repository or
+container-port expressions produce warnings rather than assumed failures. An
 `env_file` is not read, and substitutions or host pass-through values remain unknown. An explicit
 `<PREFIX>_STORAGE_PERSISTENT_PATH` selects the in-container data path (default `/app/data`);
 relative or unresolved paths are not judged. A mount of a parent directory also covers the data path.
