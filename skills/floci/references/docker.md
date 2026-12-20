@@ -27,7 +27,10 @@ Common to all four:
   `condition: service_healthy` and `docker compose up --wait` work as they are.
 - **Data directory is `/app/data`** and the persistent path already points there. State is
   kept only when a volume is mounted there **and** `<PREFIX>STORAGE_MODE` is set
-  (`persistent`; `hybrid` and `wal` also exist, see the storage page of the docs).
+  to `persistent`, `hybrid` or `wal`. AWS, Azure and OCI also support per-service
+  overrides; GCP uses the global storage mode. A custom
+  `<PREFIX>STORAGE_PERSISTENT_PATH` needs a volume covering that in-container directory.
+  `config validate` checks known modes and paths; unresolved values remain unknown.
 - **Docker socket**: mount `/var/run/docker.sock` when a service that runs real containers is
   used (Lambda, ECS, RDS, Cloud Run, Cloud SQL, GKE, Azure Functions, AKS, OCI Functions, OKE
   and others). In-process services work without it.

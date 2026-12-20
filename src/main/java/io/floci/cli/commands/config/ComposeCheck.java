@@ -8,7 +8,10 @@ import io.floci.cli.update.Version;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +46,7 @@ public final class ComposeCheck {
      * A volume entry, from either the short {@code src:dst[:mode]} or the long form. {@code bind}
      * is true when the source is a path on the host rather than a named volume.
      */
-    record Mount(String source, String target, boolean readOnly, boolean bind) {}
+    record Mount(String source, String target, boolean readOnly, boolean bind, boolean temporary) {}
 
     /**
      * @param baseDir the Compose file's directory, against which relative bind sources resolve
@@ -82,12 +85,13 @@ public final class ComposeCheck {
 
         JsonNode service = found.getValue();
         List<Mount> mounts = mounts(service.path("volumes"));
+        mounts.addAll(tmpfsMounts(service.path("tmpfs")));
         Map<String, String> environment = environment(service.path("environment"));
         int port = profile.defaultPort();
 
         // The container side is what the emulator opens; the host side may be any socket (Podman's,
         // a rootless Docker's), so only the target is checked.
-        if (mounts.stream().noneMatch(m -> DOCKER_SOCK.equals(stripTrailingSlash(m.target())))) {
+        if (mounts.stream().noneMatch(m -> !m.temporary() && DOCKER_SOCK.equals(stripTrailingSlash(m.target())))) {
             (dockerSockRequired ? errors : warnings)
                     .add("Missing " + DOCKER_SOCK + " volume mount — required for " + dockerSockNeededFor);
         }
@@ -98,31 +102,7 @@ public final class ComposeCheck {
                     + " inside the container; map any host port to it, for example \"" + port + ":" + port + "\"");
         }
 
-        Mount data = mounts.stream().filter(m -> DATA_DIR.equals(stripTrailingSlash(m.target()))).findFirst().orElse(null);
-        String storageVar = profile.envVar("STORAGE_MODE");
-        String storageMode = environment.get(storageVar);
-        // A value Compose will substitute (${MODE:-persistent}) cannot be judged from here, and
-        // neither can one an env_file may set: the file is not read.
-        boolean storageKnown = storageMode == null
-                ? service.path("env_file").isMissingNode() || service.path("env_file").isNull()
-                : !storageMode.contains("${");
-        if (data != null && storageKnown && !"persistent".equalsIgnoreCase(storageMode)) {
-            warnings.add("A volume is mounted at " + DATA_DIR + " but " + storageVar + " is not 'persistent' — "
-                    + "the emulator keeps its state in memory by default, so the volume stays empty");
-        }
-        if (data == null && "persistent".equalsIgnoreCase(storageMode)) {
-            warnings.add(storageVar + " is 'persistent' but nothing is mounted at " + DATA_DIR
-                    + " — the state is lost when the container is removed");
-        }
-        if (data != null) {
-            if (data.readOnly()) {
-                errors.add("The volume at " + DATA_DIR + " is mounted read-only — the emulator cannot save its state there");
-            }
-            String notADirectory = fileWhereADirectoryIsNeeded(data, baseDir);
-            if (notADirectory != null) {
-                errors.add("The volume at " + DATA_DIR + " is bound to " + notADirectory + ", which is a file, not a directory");
-            }
-        }
+        checkStorage(service, environment, mounts, profile, baseDir, errors, warnings);
 
         String tag = tagOf(service.path("image").asText(""));
         // The minimum is the AWS emulator's; the other emulators are versioned on their own lines.
@@ -133,6 +113,88 @@ public final class ComposeCheck {
         }
 
         return new Report(found.getKey(), errors, warnings);
+    }
+
+    private static void checkStorage(JsonNode service, Map<String, String> environment, List<Mount> mounts,
+                                     ProductProfile profile, Path baseDir, List<String> errors, List<String> warnings) {
+        JsonNode envFile = service.path("env_file");
+        boolean hasEnvFile = !envFile.isMissingNode() && !envFile.isNull()
+                && !(envFile.isArray() && envFile.isEmpty())
+                && !(envFile.isTextual() && envFile.asText().isBlank());
+        String storageVar = profile.envVar("STORAGE_MODE");
+        String mode = setting(environment, storageVar, hasEnvFile ? null : "memory");
+        String dataPath = setting(environment, profile.envVar("STORAGE_PERSISTENT_PATH"), hasEnvFile ? null : DATA_DIR);
+        // Relative paths depend on the image's working directory, which this file cannot tell us.
+        if (dataPath == null || !dataPath.startsWith("/")) return;
+        String path = normalizedContainerPath(dataPath);
+        if (path == null) return;
+        Mount data = mounts.stream().filter(m -> covers(m.target(), path))
+                .max(Comparator.comparingInt(m -> normalizedContainerPath(m.target()).length())).orElse(null);
+        boolean writes = diskBacked(mode);
+        boolean memoryOnly = "memory".equals(mode);
+        boolean uncertainMount = mounts.stream().anyMatch(m -> m.target().contains("$"));
+        String overridePrefix = profile.envVar("STORAGE_SERVICES_");
+        for (Map.Entry<String, String> entry : environment.entrySet()) {
+            if (!"gcp".equals(profile.name()) && entry.getKey().startsWith(overridePrefix) && entry.getKey().endsWith("_MODE")) {
+                String override = setting(environment, entry.getKey(), null);
+                writes |= diskBacked(override);
+                memoryOnly &= "memory".equals(override);
+            }
+        }
+        if (data != null && memoryOnly) {
+            warnings.add("A volume is mounted at " + path + " but " + storageVar
+                    + " is 'memory' (or unset): memory-backed state changes are not persisted"
+                    + (hasEnvFile ? ". Per-service settings from env_file may differ" : ""));
+        }
+        if (data == null && writes && !uncertainMount) {
+            warnings.add("Disk-backed storage is enabled but nothing is mounted at " + path
+                    + ": the state is lost when the container is removed");
+        }
+        // An unresolved target may shadow the selected mount with a more-specific one.
+        if (data != null && !uncertainMount) {
+            if (data.temporary() && writes) {
+                warnings.add("The data path " + path + " uses a temporary tmpfs mount: state is lost when the container stops");
+            }
+            if (data.readOnly() && writes) {
+                errors.add("The volume at " + path + " is mounted read-only: the emulator cannot save its state there");
+            }
+            String notADirectory = fileWhereADirectoryIsNeeded(data, path, baseDir);
+            if (notADirectory != null) {
+                errors.add("The volume at " + path + " is bound to " + notADirectory + ", which is a file, not a directory");
+            }
+        }
+    }
+
+    private static boolean diskBacked(String mode) {
+        return "persistent".equals(mode) || "hybrid".equals(mode) || "wal".equals(mode);
+    }
+
+    /** Unknown substitutions and host pass-through values must not be mistaken for defaults. */
+    private static String setting(Map<String, String> environment, String key, String fallback) {
+        if (!environment.containsKey(key)) return fallback;
+        String value = environment.get(key);
+        return value == null || value.isBlank() || value.contains("$") ? null : value.strip();
+    }
+
+    private static boolean covers(String target, String path) {
+        if (!target.startsWith("/") || target.contains("$")) return false;
+        String normalized = normalizedContainerPath(target);
+        return normalized != null && (path.equals(normalized) || path.startsWith(normalized.endsWith("/") ? normalized : normalized + "/"));
+    }
+
+    /** The target is a Linux path, even when this CLI runs on Windows. */
+    private static String normalizedContainerPath(String path) {
+        if (path.indexOf('\0') >= 0) return null;
+        Deque<String> parts = new ArrayDeque<>();
+        for (String part : path.split("/")) {
+            if (part.isEmpty() || ".".equals(part)) continue;
+            if ("..".equals(part)) {
+                if (!parts.isEmpty()) parts.removeLast();
+            } else {
+                parts.addLast(part);
+            }
+        }
+        return "/" + String.join("/", parts);
     }
 
     /** {@code registry/name:tag@digest} without its tag and digest. */
@@ -199,7 +261,8 @@ public final class ComposeCheck {
                 // In the long form the type says what the source is; a bind's is a host path
                 // even when it is a bare name like 'data'.
                 mounts.add(new Mount(entry.path("source").asText(""), entry.path("target").asText(""),
-                        entry.path("read_only").asBoolean(false), "bind".equals(entry.path("type").asText(""))));
+                        entry.path("read_only").asBoolean(false), "bind".equals(entry.path("type").asText("")),
+                        "tmpfs".equals(entry.path("type").asText(""))));
                 continue;
             }
             String text = entry.asText("");
@@ -207,7 +270,7 @@ public final class ComposeCheck {
             int from = startsWithDrive(text) ? 2 : 0;
             int first = text.indexOf(':', from);
             if (first < 0) {
-                mounts.add(new Mount("", text, false, false)); // an anonymous volume: only the container path
+                mounts.add(new Mount("", text, false, false, false)); // an anonymous volume: only the container path
                 continue;
             }
             String source = text.substring(0, first);
@@ -219,7 +282,21 @@ public final class ComposeCheck {
             // named volume.
             boolean bind = source.startsWith("/") || source.startsWith(".") || source.startsWith("~")
                     || startsWithDrive(source);
-            mounts.add(new Mount(source, target, List.of(mode.split(",")).contains("ro"), bind));
+            mounts.add(new Mount(source, target, List.of(mode.split(",")).contains("ro"), bind, false));
+        }
+        return mounts;
+    }
+
+    private static List<Mount> tmpfsMounts(JsonNode tmpfs) {
+        List<Mount> mounts = new ArrayList<>();
+        List<JsonNode> entries = tmpfs.isTextual() ? List.of(tmpfs) : new ArrayList<>();
+        if (tmpfs.isArray()) tmpfs.forEach(entries::add);
+        for (JsonNode entry : entries) {
+            String text = entry.asText("");
+            int colon = text.indexOf(':');
+            String target = colon < 0 ? text : text.substring(0, colon);
+            String options = colon < 0 ? "" : text.substring(colon + 1);
+            mounts.add(new Mount("", target, List.of(options.split(",")).contains("ro"), false, true));
         }
         return mounts;
     }
@@ -234,13 +311,14 @@ public final class ComposeCheck {
         Map<String, String> values = new LinkedHashMap<>();
         if (environment.isObject()) {
             for (Map.Entry<String, JsonNode> entry : environment.properties()) {
-                values.put(entry.getKey(), entry.getValue().asText(""));
+                values.put(entry.getKey(), entry.getValue().isNull() ? null : entry.getValue().asText(""));
             }
         } else {
             for (JsonNode entry : environment) {
                 String text = entry.asText("");
                 int equals = text.indexOf('=');
                 if (equals > 0) values.put(text.substring(0, equals), text.substring(equals + 1));
+                else if (!text.isBlank()) values.put(text, null);
             }
         }
         return values;
@@ -253,13 +331,21 @@ public final class ComposeCheck {
     // Best effort: only a bind source that already exists on this machine can be looked at. A
     // named volume, a ${VARIABLE}, a home-relative path Compose expands itself, or a path that
     // is not there yet says nothing.
-    private static String fileWhereADirectoryIsNeeded(Mount mount, Path baseDir) {
+    private static String fileWhereADirectoryIsNeeded(Mount mount, String dataPath, Path baseDir) {
         if (!mount.bind() || mount.source().isBlank() || mount.source().contains("${") || mount.source().startsWith("~")) {
             return null;
         }
         try {
             Path path = baseDir.resolve(mount.source()).normalize();
-            return Files.isRegularFile(path) ? path.toString() : null;
+            if (Files.isRegularFile(path)) return path.toString();
+            String target = normalizedContainerPath(mount.target());
+            String suffix = dataPath.substring(target.equals("/") ? 1 : target.length());
+            for (String component : suffix.split("/")) {
+                if (component.isEmpty()) continue;
+                path = path.resolve(component);
+                if (Files.isRegularFile(path)) return path.toString();
+            }
+            return null;
         } catch (InvalidPathException e) {
             return null;
         }
