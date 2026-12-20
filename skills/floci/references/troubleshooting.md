@@ -87,7 +87,9 @@ lists supported operations and gaps. Report it instead of retrying.
 - `0` success; non-zero failure for every command.
 - `2` usage or validation error: bad profile, duration, namespace, port, `--pull`, `--shell`, an
   unknown `env --service` name (GCP, Azure) or `--format` value (Azure), a `--bind` address or
-  an inline `--security-opt seccomp=` profile.
+  an invalid `--security-opt` value or inline seccomp profile. For an inspected inline
+  profile, restart leaves the container unchanged and prints a full recovery command;
+  replace the profile placeholder with the original file before recreating it.
 - `1` from every snapshot subcommand (`save`, `load`, `list`, `delete`, `export`, `import`) in
   every tree: not available server-side yet. A name that is a path (`.`, `..`, or with `/`) is
   `2`, and a bare `floci <tree> snapshot` just prints its usage and exits `0`.
