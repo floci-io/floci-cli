@@ -275,7 +275,7 @@ class RestartCommandTest {
 
     @Test
     void inlineSeccompWithAProfileFailsBeforeStoppingAnything() throws Exception {
-        writeProfile("secured", "bind: 127.0.0.2\n");
+        writeProfile("secured", "bind: 127.0.0.2\nport: 14577\nimage: custom/profile:3\npersistDir: /tmp/profile-state\n");
         DockerClient docker = new DockerClient() {
             @Override
             public Optional<RunSettings> inspectRunSettings(String name, int containerPort) {
@@ -287,6 +287,52 @@ class RestartCommandTest {
         Ran result = run(recordingRestart(docker, ran, "--profile", "secured"));
         assertEquals(2, result.exit());
         assertEquals(List.of(), ran, "validation must happen before the stop");
+        assertTrue(result.err().contains("--port 14577"), result.err());
+        assertTrue(result.err().contains("--image custom/profile:3"), result.err());
+        assertTrue(result.err().contains("--bind 127.0.0.2"), result.err());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid-local-path", "relative-remote-path", "invalid-bind"})
+    void inlineSeccompRecoveryRequiresValidRemainingSettings(String scenario) throws Exception {
+        String profile = switch (scenario) {
+            case "invalid-local-path" -> "persistDir: \"bad\\0path\"\n";
+            case "relative-remote-path" -> "persistDir: ./state\n";
+            default -> "bind: '[[::1]]'\n";
+        };
+        writeProfile("invalid-secured", profile);
+        for (ProductProfile product : List.of(ProductProfile.AWS, ProductProfile.GCP, ProductProfile.AZ, ProductProfile.OCI)) {
+            DockerClient docker = new DockerClient(tempDir.resolve("no-docker").toString()) {
+                @Override
+                public DockerHost daemonHost() {
+                    return scenario.equals("relative-remote-path")
+                            ? new DockerHost(Kind.TCP, null, "tcp://build-host:2375")
+                            : new DockerHost(Kind.UNIX, "/tmp/docker.sock", "unix:///tmp/docker.sock");
+                }
+
+                @Override
+                public Optional<RunSettings> inspectRunSettings(String name, int containerPort) {
+                    return Optional.of(new RunSettings(product.defaultImageRef(), product.defaultPort(), null, Map.of(),
+                            List.of("seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"), null));
+                }
+
+                @Override
+                public void stopContainer(String name, int timeout) { fail("must not stop the container"); }
+
+                @Override
+                public void removeContainer(String name) { fail("must not remove the container"); }
+            };
+            RestartCommand restart = new RestartCommand(product, docker);
+            new CommandLine(restart).setDefaultValueProvider(new ProfileDefaultValueProvider(new ProfileStore(tempDir)))
+                    .parseArgs("--profile", "invalid-secured");
+            Ran result = run(restart);
+            assertEquals(2, result.exit(), result.err());
+            String expected = scenario.equals("invalid-bind") ? "Invalid --bind"
+                    : scenario.equals("relative-remote-path") ? "--persist must be an absolute path" : "Invalid persist directory";
+            assertTrue(result.err().contains(expected), result.err());
+            assertFalse(result.err().contains("stop --remove"), result.err());
+            assertFalse(result.err().contains("then:"), result.err());
+        }
     }
 
     /** Without one, a restart would quietly publish a loopback-only instance on every interface. */
@@ -433,8 +479,8 @@ class RestartCommandTest {
                 StartCommand real = super.buildStartCommand();
                 return new StartCommand(ProductProfile.AWS, docker) {
                     @Override
-                    public String validationError() {
-                        return real.validationError();
+                    public String restartValidationError() {
+                        return real.restartValidationError();
                     }
 
                     @Override
@@ -561,8 +607,9 @@ class RestartCommandTest {
         DockerClient seccomp = new DockerClient() {
             @Override
             public Optional<RunSettings> inspectRunSettings(String name, int containerPort) {
-                return Optional.of(new RunSettings("floci/floci:0.9", 14566, null, Map.of(),
-                        List.of("label=disable", "seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"), null));
+                return Optional.of(new RunSettings("custom/emulator:7", 14566, "/tmp/state with spaces",
+                        Map.of("FLOCI_SERVICES", "s3", "FLOCI_DOCKER_RESOURCE_NAMESPACE", "team"),
+                        List.of("label=disable", "seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"), "127.0.0.1"));
             }
 
             @Override
@@ -576,7 +623,12 @@ class RestartCommandTest {
 
         assertEquals(2, r.exit());
         assertEquals(List.of(), ran);
+        assertTrue(r.err().contains("was left unchanged"), r.err());
         assertTrue(r.err().contains("floci aws stop --remove"), r.err());
+        for (String flag : List.of("--port 14566", "--image custom/emulator:7", "--persist '/tmp/state with spaces'",
+                "--services s3", "--namespace team", "--bind 127.0.0.1", "--security-opt label=disable",
+                "--security-opt 'seccomp=<file>'")) assertTrue(r.err().contains(flag), r.err());
+        assertFalse(r.err().contains("SCMP_ACT_ALLOW"), r.err());
     }
 
     /**
@@ -605,8 +657,8 @@ class RestartCommandTest {
                 StartCommand real = super.buildStartCommand();
                 return new StartCommand(ProductProfile.AWS) {
                     @Override
-                    public String validationError() {
-                        return real.validationError();
+                    public String restartValidationError() {
+                        return real.restartValidationError();
                     }
 
                     @Override

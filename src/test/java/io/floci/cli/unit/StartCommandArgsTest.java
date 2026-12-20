@@ -43,6 +43,35 @@ class StartCommandArgsTest {
         return (StartCommand) r.commandSpec().userObject();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "label", "seccomp", "=value", ":value"})
+    void malformedSecurityOptionsAreUsageErrorsInEveryTree(String option) {
+        for (String tree : List.of("aws", "gcp", "az", "oci")) {
+            String error = parse(tree, "start", "--security-opt=" + option).validationError();
+            assertNotNull(error, tree + " accepted " + option);
+            assertTrue(error.contains("--security-opt"), error);
+        }
+    }
+
+    @Test
+    void malformedOptionsNeverReachDocker() {
+        for (ProductProfile product : List.of(ProductProfile.AWS, ProductProfile.GCP, ProductProfile.AZ, ProductProfile.OCI)) {
+            DockerClient untouched = new DockerClient() {
+                @Override
+                public DockerHost daemonHost() { throw new AssertionError("Docker must not be contacted"); }
+            };
+            StartCommand start = new StartCommand(product, untouched);
+            assertEquals(2, new CommandLine(start).execute("--security-opt=label"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"no-new-privileges", "no-new-privileges=true", "label=disable", "label:type:test",
+            "seccomp=/tmp/profile.json", "future-option=value", "mask=/one:/two"})
+    void securityOptionSyntaxDoesNotRestrictEngineSpecificSettings(String option) {
+        assertNull(parse("start", "--security-opt=" + option).validationError());
+    }
+
     private void writeProfile(String name, String yaml) throws IOException {
         Files.createDirectories(tempDir);
         Files.writeString(tempDir.resolve(name + ".yaml"), yaml);

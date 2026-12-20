@@ -69,7 +69,7 @@ public class RestartCommand implements Callable<Integer> {
                     + profile.commandPrefix() + " restart" + global.instanceSelector() + "'.");
             return 1;
         }
-        String invalid = start.validationError();
+        String invalid = start.restartValidationError();
         if (invalid != null) {
             printer.error(invalid);
             return 2;
