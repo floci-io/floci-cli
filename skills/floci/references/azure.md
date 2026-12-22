@@ -49,6 +49,12 @@ endpoints (`AZURE_STORAGE_BLOB_ENDPOINT`, `..._QUEUE_...`, `..._TABLE_...`,
 `AZURE_FUNCTIONS_ENDPOINT`, `AZURE_APP_CONFIGURATION_ENDPOINT`, `AZURE_KEY_VAULT_ENDPOINT`).
 Limit with `--service blob,queue`.
 
+For a remote instance, pass `floci az env --endpoint https://remote.example:14577`
+or select its profile. Both modes keep the remote hostname, scheme and port; loopback
+endpoints are printed as `http://localhost.floci.io:<port>`. With `--host` or `FLOCI_AZ_HOST`
+the output is `http://<host>:<port>`, for an https endpoint too. In both forms `<port>` is
+the endpoint's port, or 4577 when it has none.
+
 After setup, both modes also export `AZURE_CONFIG_DIR` (the isolated az config) and
 `REQUESTS_CA_BUNDLE` (the CA bundle). These only apply in the current shell. After
 `floci az setup --global` the output unsets `AZURE_CONFIG_DIR` instead, because the user's

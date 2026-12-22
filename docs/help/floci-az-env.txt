@@ -9,7 +9,8 @@ Print Azure environment variables to connect to Floci Azure
       --format=connection-string|sdk-vars
                            Output mode: connection-string, sdk-vars (default: connection-string)
   -h, --help               Show this help message and exit.
-      --host=<host>        Hostname for endpoint URLs (default: localhost.floci.io)
+      --host=<host>        Override the endpoint hostname (or set FLOCI_AZ_HOST).
+                           Default: selected host; localhost.floci.io for loopback.
       --json               Shorthand for --output json
       --no-color           Disable ANSI colors
       --no-emoji           Plain ASCII marks instead of Unicode ones (the default when output is
