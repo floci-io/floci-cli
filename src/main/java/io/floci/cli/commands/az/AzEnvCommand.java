@@ -12,7 +12,6 @@ import io.floci.cli.output.Printer;
 import io.floci.cli.output.ShellExport;
 import picocli.CommandLine.*;
 
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -58,10 +57,10 @@ public class AzEnvCommand implements Callable<Integer> {
     String account;
 
     @Option(names = {"--host"},
-            description = "Hostname for endpoint URLs (default: localhost.floci.io)",
-            defaultValue = "${FLOCI_AZ_HOST:-localhost.floci.io}",
+            description = {"Override the endpoint hostname (or set FLOCI_AZ_HOST).",
+                    "Default: selected host; localhost.floci.io for loopback."},
             paramLabel = "<host>")
-    String host;
+    String host = System.getenv("FLOCI_AZ_HOST");
 
     @Option(names = {"--shell"},
             description = "Shell format: bash, zsh, sh, fish, powershell (default: bash)",
@@ -111,7 +110,7 @@ public class AzEnvCommand implements Callable<Integer> {
             }
         }
         String effectiveEndpoint = global.resolvedEndpoint(docker, printer::warn);
-        int port = extractPort(effectiveEndpoint);
+        String baseUrl = baseUrl(effectiveEndpoint);
 
         boolean sdkVarsMode = "sdk-vars".equalsIgnoreCase(format) || serviceFilter != null;
         Map<String, String> azCliVars = azCliVars(printer, effectiveEndpoint);
@@ -120,12 +119,12 @@ public class AzEnvCommand implements Callable<Integer> {
             Map<String, Object> out = new LinkedHashMap<>();
             if (!sdkVarsMode) {
                 out.put("AZURE_STORAGE_CONNECTION_STRING",
-                        AzCliConnectionStringCheck.buildConnectionString(account, host, port));
+                        AzCliConnectionStringCheck.buildConnectionString(account, baseUrl));
             } else {
                 out.put("AZURE_STORAGE_ACCOUNT", account);
                 out.put("AZURE_STORAGE_KEY", DEV_KEY);
                 for (String svc : requestedServices) {
-                    out.put(envVarName(svc), buildEndpointUrl(svc, host, port, account));
+                    out.put(envVarName(svc), buildEndpointUrl(svc, baseUrl, account));
                 }
             }
             out.putAll(azCliVars);
@@ -134,7 +133,7 @@ public class AzEnvCommand implements Callable<Integer> {
         }
 
         if (!sdkVarsMode) {
-            String connStr = AzCliConnectionStringCheck.buildConnectionString(account, host, port);
+            String connStr = AzCliConnectionStringCheck.buildConnectionString(account, baseUrl);
             printer.println(ShellExport.formatExport(shell, "AZURE_STORAGE_CONNECTION_STRING", connStr));
             printAzCliVars(printer, azCliVars);
             printer.println("");
@@ -143,7 +142,7 @@ public class AzEnvCommand implements Callable<Integer> {
             printer.println(ShellExport.formatExport(shell, "AZURE_STORAGE_ACCOUNT", account));
             printer.println(ShellExport.formatExport(shell, "AZURE_STORAGE_KEY", DEV_KEY));
             for (String svc : requestedServices) {
-                printer.println(ShellExport.formatExport(shell, envVarName(svc), buildEndpointUrl(svc, host, port, account)));
+                printer.println(ShellExport.formatExport(shell, envVarName(svc), buildEndpointUrl(svc, baseUrl, account)));
             }
             printAzCliVars(printer, azCliVars);
             printer.println("");
@@ -228,8 +227,8 @@ public class AzEnvCommand implements Callable<Integer> {
         };
     }
 
-    private String buildEndpointUrl(String service, String host, int port, String accountName) {
-        String base = "http://" + host + ":" + port + "/" + accountName;
+    private String buildEndpointUrl(String service, String baseUrl, String accountName) {
+        String base = baseUrl + "/" + accountName;
         return switch (service) {
             case "blob"       -> base;
             case "queue"      -> base + "-queue";
@@ -241,12 +240,13 @@ public class AzEnvCommand implements Callable<Integer> {
         };
     }
 
-    private int extractPort(String endpoint) {
-        try {
-            int p = URI.create(endpoint).getPort();
-            return p == -1 ? 4577 : p;
-        } catch (Exception e) {
-            return 4577;
+    private String baseUrl(String endpoint) {
+        String url = endpoint.contains("://") ? endpoint : "http://" + endpoint;
+        // FLOCI_AZ_ENDPOINT set but empty selects no remote host.
+        if (host == null && !endpoint.isBlank() && !GlobalOptions.isLoopback(url)) {
+            return url.replaceAll("/+$", "");
         }
+        int port = AzCliConnectionStringCheck.endpointPort(endpoint);
+        return "http://" + (host == null ? "localhost.floci.io" : host) + ":" + (port == -1 ? 4577 : port);
     }
 }

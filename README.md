@@ -631,6 +631,10 @@ See the [Python Secret Manager recipe](skills/floci/references/gcp.md#python-sec
 
 Prints Azure connection variables for the running Floci Azure instance.
 The connection string contains `;` separators, so the emitted value is single-quoted (as it is in every tree's `env` output) and is safe to `eval`.
+A loopback endpoint is printed as `http://localhost.floci.io:<port>`. Remote endpoints keep their
+hostname, scheme and port, and get no port when none is specified. With `--host` (or
+`FLOCI_AZ_HOST`) the output is always `http://<host>:<port>`. In both forms `<port>` is the
+endpoint's port, or 4577 when it has none.
 
 ```sh
 eval $(floci az env)                                # connection string (default)
@@ -638,6 +642,7 @@ eval $(floci az env --format sdk-vars)              # individual SDK endpoint va
 eval $(floci az env --format sdk-vars --service blob,queue)  # specific services only
 
 floci az env --shell fish | source                  # fish
+floci az env --endpoint https://remote.example:14577  # use a custom endpoint URL
 floci az env -o json                                # structured output
 ```
 
