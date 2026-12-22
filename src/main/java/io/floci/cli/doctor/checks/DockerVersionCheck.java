@@ -33,6 +33,10 @@ public class DockerVersionCheck implements Check {
             if (meetsMinimum(raw)) {
                 return CheckResult.ok("docker.version", "Docker " + raw + " (>= 20.10)");
             }
+            // Podman reports its own version, which Docker's minimum says nothing about.
+            if (docker.isPodman()) {
+                return CheckResult.ok("docker.version", "Podman " + raw);
+            }
             return CheckResult.warn("docker.version",
                     "Docker " + raw + " is below the recommended minimum (20.10)",
                     "Upgrade Docker: https://docs.docker.com/engine/install/");

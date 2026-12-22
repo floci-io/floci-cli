@@ -128,6 +128,16 @@ public class DockerClient {
         return run("docker", "version", "--format", "{{.Server.Version}}").trim();
     }
 
+    /** Whether the daemon is Podman. False when it cannot be asked: an unknown engine counts as Docker. */
+    public boolean isPodman() {
+        try {
+            return run("docker", "version", "--format", "{{range .Server.Components}}{{.Name}}|{{end}}")
+                    .contains("Podman Engine");
+        } catch (DockerException e) {
+            return false;
+        }
+    }
+
     public boolean isDaemonReachable() {
         try {
             // Probe connectivity by exit code only. `docker info` / `podman info`
@@ -523,13 +533,7 @@ public class DockerClient {
         if (dockerSockEnv != null && !dockerSockEnv.isBlank()) {
             return remoteSocketMountSource(dockerSockEnv, daemon.socketPath());
         }
-        String components;
-        try {
-            components = run("docker", "version", "--format", "{{range .Server.Components}}{{.Name}}|{{end}}");
-        } catch (DockerException e) {
-            return Optional.empty();  // Not answered here: start reports an unreachable daemon itself.
-        }
-        if (!components.contains("Podman Engine")) return Optional.empty();
+        if (!isPodman()) return Optional.empty();  // An unreachable daemon too: start reports that itself.
         String reported = run("podman", "--url", "unix://" + daemon.socketPath(),
                 "info", "--format", "{{.Host.RemoteSocket.Path}}").trim();
         return remoteSocketMountSource(reported, daemon.socketPath());
