@@ -30,6 +30,15 @@ public class CachingDockerClient extends DockerClient {
     }
 
     @Override
+    public boolean isPodman() {
+        try {
+            return memo("podman", delegate::isPodman);
+        } catch (DockerException e) {
+            return false;
+        }
+    }
+
+    @Override
     public boolean isDaemonReachable() {
         try {
             return memo("daemon", delegate::isDaemonReachable);
