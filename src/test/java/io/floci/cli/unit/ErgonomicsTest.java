@@ -176,36 +176,44 @@ class ErgonomicsTest {
         assertFalse(r.out().contains("saved ("), r.out());
     }
 
-    /**
-     * With structured output the editor's stdout must not be this command's stdout, or whatever
-     * the editor prints lands in front of the result. A real child process shows it: its stdout is
-     * captured in a file here, as a shell redirect would. When stderr cannot be opened,
-     * the documented fallback discards the editor's output instead.
-     */
+    /** A writable stderr target receives editor output without replacing earlier diagnostics. */
     @Test
     @DisabledOnOs(OS.WINDOWS)
-    void anEditorsOutputStaysOffStdoutInStructuredMode() throws Exception {
+    void structuredEditorOutputAppendsToWritableStderr() throws Exception {
         Path noisy = editorThat("echo 'Waiting for your editor to close the file...'");
-        Path captured = tempDir.resolve("stdout.txt");
         Path errors = tempDir.resolve("stderr.txt");
+        Files.writeString(errors, "Earlier diagnostic\n");
 
-        ProcessBuilder structured = ConfigProfileCommand.editorProcess(List.of(noisy.toString(), "file"), true);
-        assertNotEquals(ProcessBuilder.Redirect.INHERIT, structured.redirectOutput());
+        ProcessBuilder structured = ConfigProfileCommand.editorProcess(List.of(noisy.toString(), "file"), true, errors);
+        assertEquals(ProcessBuilder.Redirect.appendTo(errors.toFile()), structured.redirectOutput());
         assertEquals(ProcessBuilder.Redirect.INHERIT, structured.redirectInput(), "the editor still reads the terminal");
+        assertEquals(ProcessBuilder.Redirect.INHERIT, structured.redirectError());
 
-        // The same decision, observed from outside: a shell runs the editor the way the command
-        // would, with fd 1 and fd 2 captured separately.
-        String redirect = structured.redirectOutput().file() == null ? "/dev/null" : structured.redirectOutput().file().toString();
-        Process shell = new ProcessBuilder("sh", "-c", "'" + noisy + "' file >> " + redirect)
-                .redirectOutput(captured.toFile()).redirectError(errors.toFile()).start();
-        assertEquals(0, shell.waitFor());
+        Process editor = structured.start();
+        assertEquals(0, editor.waitFor());
+        assertEquals("", new String(editor.getInputStream().readAllBytes(), StandardCharsets.UTF_8),
+                "nothing from the editor on stdout");
+        assertEquals("Earlier diagnostic\nWaiting for your editor to close the file...\n", Files.readString(errors));
+    }
 
-        assertEquals("", Files.readString(captured), "nothing from the editor on stdout");
-        if (structured.redirectOutput() == ProcessBuilder.Redirect.DISCARD) {
-            assertEquals("", Files.readString(errors), "unavailable stderr discards editor output");
-        } else {
-            assertTrue(Files.readString(errors).contains("Waiting for your editor"), "it went to stderr instead");
-        }
+    /** An unavailable stderr target discards editor output instead of contaminating structured output. */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void structuredEditorOutputIsDiscardedWhenStderrIsUnavailable() throws Exception {
+        Path noisy = editorThat("echo 'Waiting for your editor to close the file...'");
+        Path missing = tempDir.resolve("missing-stderr");
+
+        ProcessBuilder structured = ConfigProfileCommand.editorProcess(List.of(noisy.toString(), "file"), true, missing);
+        assertEquals(ProcessBuilder.Redirect.DISCARD, structured.redirectOutput());
+        assertEquals(ProcessBuilder.Redirect.INHERIT, structured.redirectInput(), "the editor still reads the terminal");
+        assertEquals(ProcessBuilder.Redirect.INHERIT, structured.redirectError());
+
+        Process editor = structured.start();
+        assertEquals(0, editor.waitFor());
+        assertEquals("", new String(editor.getInputStream().readAllBytes(), StandardCharsets.UTF_8),
+                "nothing from the editor on stdout");
+        assertEquals("", new String(editor.getErrorStream().readAllBytes(), StandardCharsets.UTF_8));
+        assertFalse(Files.exists(missing), "the unavailable target must not be created");
     }
 
     @Test
