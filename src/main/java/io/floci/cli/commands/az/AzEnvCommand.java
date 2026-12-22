@@ -241,10 +241,12 @@ public class AzEnvCommand implements Callable<Integer> {
     }
 
     private String baseUrl(String endpoint) {
-        String url = endpoint.contains("://") ? endpoint : "http://" + endpoint;
+        // A path, query or fragment can hold "://" too, and that is no scheme.
+        String url = endpoint.replaceFirst("^(?![^/?#]*://)", "http://");
         // FLOCI_AZ_ENDPOINT set but empty selects no remote host.
         if (host == null && !endpoint.isBlank() && !GlobalOptions.isLoopback(url)) {
-            return url.replaceAll("/+$", "");
+            // Callers append the account path, so a query or fragment cannot stay.
+            return url.replaceFirst("/*([?#].*)?$", "");
         }
         int port = AzCliConnectionStringCheck.endpointPort(endpoint);
         return "http://" + (host == null ? "localhost.floci.io" : host) + ":" + (port == -1 ? 4577 : port);

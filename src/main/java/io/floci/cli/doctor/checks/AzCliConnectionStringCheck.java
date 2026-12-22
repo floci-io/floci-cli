@@ -64,7 +64,7 @@ public class AzCliConnectionStringCheck implements Check {
         try {
             // URL accepts Compose hostnames with underscores; URI cannot split their authority.
             // Any scheme reads as http, because URL rejects the ones it does not know.
-            int port = URL.of(URI.create("http://" + endpoint.replaceFirst("^[^/]*://", "")), null).getPort();
+            int port = URL.of(URI.create("http://" + endpoint.replaceFirst("^[^/?#]*://", "")), null).getPort();
             return port == -1 ? 4577 : port;
         } catch (IllegalArgumentException | MalformedURLException e) {
             return -1;

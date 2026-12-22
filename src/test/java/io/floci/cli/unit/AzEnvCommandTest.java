@@ -219,7 +219,15 @@ class AzEnvCommandTest {
             "http://192.0.2.10:4577/, http://192.0.2.10:4577",
             "https://[2001:db8::12]:17443, https://[2001:db8::12]:17443",
             "http://floci_az:14577, http://floci_az:14577",
-            "remote.example:14577, http://remote.example:14577"
+            "remote.example:14577, http://remote.example:14577",
+            "https://remote.example/?token=abc#frag, https://remote.example",
+            "https://remote.example:17443/az/?next=a/, https://remote.example:17443/az",
+            "http://floci_az:14577#frag, http://floci_az:14577",
+            "https://remote.example/az//, https://remote.example/az",
+            "remote.example/?next=http://x, http://remote.example",
+            "remote.example?next=http://x, http://remote.example",
+            "remote.example#http://x, http://remote.example",
+            "remote.example:14577/az/http://x, http://remote.example:14577/az/http://x"
     })
     void aRemoteEndpointIsExportedAsSelected(String selected, String expected) throws Exception {
         endpoint = selected;
@@ -244,6 +252,7 @@ class AzEnvCommandTest {
             "https://localhost:14577, http://localhost.floci.io:14577",
             "localhost:14577, http://localhost.floci.io:14577",
             "http://localhost, http://localhost.floci.io:4577",
+            "localhost:14577?next=http://x, http://localhost.floci.io:14577",
             "'', http://localhost.floci.io:4577"
     })
     void aLoopbackOrEmptyEndpointKeepsTheLocalHostname(String selected, String expected) throws Exception {
@@ -262,7 +271,10 @@ class AzEnvCommandTest {
             "https://floci_az:14577/, http://custom.example:14577",
             "remote.example:14577, http://custom.example:14577",
             "tcp://remote.example:14577, http://custom.example:14577",
-            "http://not a host:14577, http://custom.example:4577"
+            "http://not a host:14577, http://custom.example:4577",
+            "remote.example:14577?u=http://x:1, http://custom.example:14577",
+            "remote.example:14577#http://x:1, http://custom.example:14577",
+            "remote.example:14577/az/http://x:1, http://custom.example:14577"
     })
     void aHostOverrideReplacesTheHostname(String selected, String expected) throws Exception {
         endpoint = selected;
