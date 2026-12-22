@@ -179,7 +179,8 @@ class ErgonomicsTest {
     /**
      * With structured output the editor's stdout must not be this command's stdout, or whatever
      * the editor prints lands in front of the result. A real child process shows it: its stdout is
-     * captured in a file here, as a shell redirect would.
+     * captured in a file here, as a shell redirect would. When stderr cannot be opened,
+     * the documented fallback discards the editor's output instead.
      */
     @Test
     @DisabledOnOs(OS.WINDOWS)
@@ -200,7 +201,11 @@ class ErgonomicsTest {
         assertEquals(0, shell.waitFor());
 
         assertEquals("", Files.readString(captured), "nothing from the editor on stdout");
-        assertTrue(Files.readString(errors).contains("Waiting for your editor"), "it went to stderr instead");
+        if (structured.redirectOutput() == ProcessBuilder.Redirect.DISCARD) {
+            assertEquals("", Files.readString(errors), "unavailable stderr discards editor output");
+        } else {
+            assertTrue(Files.readString(errors).contains("Waiting for your editor"), "it went to stderr instead");
+        }
     }
 
     @Test
