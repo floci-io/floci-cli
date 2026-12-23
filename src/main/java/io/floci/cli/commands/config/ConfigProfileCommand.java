@@ -275,11 +275,15 @@ public class ConfigProfileCommand implements Callable<Integer> {
      * result document, and anything an editor or its wrapper prints there would break it.
      */
     public static ProcessBuilder editorProcess(List<String> command, boolean structured) {
+        return editorProcess(command, structured, Path.of("/dev/stderr"));
+    }
+
+    /** Test seam: substitute a writable or unavailable stderr path. */
+    public static ProcessBuilder editorProcess(List<String> command, boolean structured, Path stderr) {
         ProcessBuilder editor = new ProcessBuilder(command).inheritIO();
         if (structured) {
             // /dev/stderr is this process's own stderr, still the terminal when only stdout is
-            // captured. Where there is no such file (Windows), the editor's output is dropped.
-            Path stderr = Path.of("/dev/stderr");
+            // captured. If it is absent or not writable, the editor's output is dropped.
             editor.redirectOutput(Files.isWritable(stderr)
                     ? ProcessBuilder.Redirect.appendTo(stderr.toFile())
                     : ProcessBuilder.Redirect.DISCARD);
