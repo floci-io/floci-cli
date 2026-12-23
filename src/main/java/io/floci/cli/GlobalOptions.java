@@ -56,8 +56,11 @@ public class GlobalOptions {
     // The same for FLOCI_CONTAINER.
     private final String containerFromEnv;
 
-    // What the product's default profile supplied, by option name. Empty when it does not exist or
-    // --profile named another one.
+    // Whether the product's default profile applies to this run: it exists and --profile is absent.
+    private boolean defaultProfileInEffect;
+
+    // What the default profile supplied, by option name. Can be empty while it is in effect: a
+    // profile may set only options that this command does not have.
     private final Map<String, String> fromDefaultProfile = new HashMap<>();
 
     private boolean usesDefaultProfile = true;
@@ -139,6 +142,11 @@ public class GlobalOptions {
                 || "--container".equals(option) && containerFromEnv != null;
     }
 
+    /** Called by the profile provider when it applies the default profile. */
+    public void defaultProfileApplies() {
+        defaultProfileInEffect = true;
+    }
+
     /** Called by the profile provider for each option the default profile gives a value. */
     public void suppliedByDefaultProfile(String option, String value) {
         fromDefaultProfile.put(option, value);
@@ -149,10 +157,10 @@ public class GlobalOptions {
         return fromDefaultProfile.containsKey(option);
     }
 
-    /** The profile settings came from: {@code --profile}, or the default profile if it supplied any. */
+    /** The profile settings came from: {@code --profile}, or the default profile if there is one. */
     public Optional<String> profileInEffect() {
         if (profile != null) return Optional.of(profile);
-        return fromDefaultProfile.isEmpty() ? Optional.empty() : Optional.of(product.defaultProfile());
+        return defaultProfileInEffect ? Optional.of(product.defaultProfile()) : Optional.empty();
     }
 
     // Matches picocli's ${VAR:-fallback}: only a NULL env var falls back — empty counts as set.

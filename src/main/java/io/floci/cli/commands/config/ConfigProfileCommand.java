@@ -435,7 +435,7 @@ public class ConfigProfileCommand implements Callable<Integer> {
                         + "Pick another --container, or start only one of them at a time.");
                 continue; // one instance: its port and namespace are the same by definition
             }
-            boolean sameEmulator = repository(created.image).equals(repository(other.image));
+            boolean sameEmulator = repository(imageOf(created)).equals(repository(imageOf(other)));
             if (sameEmulator && created.port != null && created.port.equals(other.port)) {
                 warnings.add("Profile '" + other.name + "' already uses port " + created.port + ".\n"
                         + "Pick another --port, or start only one of them at a time.");
@@ -448,6 +448,12 @@ public class ConfigProfileCommand implements Callable<Integer> {
             }
         }
         return warnings;
+    }
+
+    // A default profile leaves out the image unless one was asked for; its name tells the emulator.
+    private static String imageOf(Profile p) {
+        return p.image != null ? p.image
+                : ProductProfile.ofDefaultProfile(p.name).map(ProductProfile::defaultImageRef).orElse(null);
     }
 
     private static String namespaceOf(ProductProfile product, Profile p) {

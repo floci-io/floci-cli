@@ -116,6 +116,7 @@ public class ProfileDefaultValueProvider implements IDefaultValueProvider {
         }
         applied = profile;
         if (profile == null) return null;
+        if (isDefault) global.defaultProfileApplies();
         for (String optionName : option.names()) {
             if (isDefault && global.setByEnvironment(optionName)) return null;
             if ("--endpoint".equals(optionName) && profile.port != null) global.endpointCameFromProfilePort();
@@ -131,12 +132,19 @@ public class ProfileDefaultValueProvider implements IDefaultValueProvider {
     // Whether a flag or the environment picked a container other than the default profile's own.
     // The port, state directory and namespace of the default instance would be wrong for it.
     private static boolean selectsAnotherContainer(CommandSpec command, GlobalOptions global, Profile profile) {
-        // Supplied by the default profile a moment ago (compared as supplied, before interpolation).
-        if (global.isFromDefaultProfile("--container")) return false;
         boolean typed = !command.findOption("--container").stringValues().isEmpty();
         if (!typed && !global.setByEnvironment("--container")) return false;
-        String own = profile.container != null ? profile.container : global.product.defaultContainer();
-        return !own.equals(global.container);
+        String own = profile.container != null ? interpolated(profile.container) : global.product.defaultContainer();
+        return !global.container.equals(own);
+    }
+
+    // What picocli makes of a value holding ${env:...} and the like when it applies it as a default,
+    // asked of picocli itself so the two cannot disagree.
+    private static String interpolated(String value) {
+        if (!value.contains("${")) return value;
+        OptionSpec option = OptionSpec.builder("--value").type(String.class).defaultValue(value).build();
+        new CommandLine(CommandSpec.create().addOption(option)).parseArgs();
+        return option.getValue();
     }
 
     // The default profile is optional: when there is none, nothing is applied.

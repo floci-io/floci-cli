@@ -305,4 +305,52 @@ class DefaultProfileTest {
         String aws = run("config", "show").out();
         assertFalse(aws.contains("label=disable"), aws);
     }
+
+    /** The case the README recommends sets no option that config show has itself. */
+    @Test
+    void configShowNamesADefaultProfileThatOnlySetsStartSettings() throws Exception {
+        writeProfile("default-gcp", "securityOpts: [label=disable]\n");
+
+        String out = run("gcp", "config", "show", "-o", "json").out();
+
+        assertTrue(out.contains("\"profile\" : \"default-gcp\""), out);
+        assertTrue(out.contains("label=disable"), out);
+    }
+
+    /** The container in effect is expanded, so the profile's own has to be before comparing them. */
+    @Test
+    void anInterpolatedContainerIsStillTheDefaultProfilesOwn() throws Exception {
+        writeProfile("default", "container: floci-${sys:user.name}\nport: 14566\npersistDir: /tmp/default-data\n");
+        String own = "floci-" + System.getProperty("user.name");
+
+        for (List<String> args : List.of(startArgs("start"), startArgs("start", "--container", own),
+                restart(null).dockerRunArgs(SOCKET))) {
+            assertTrue(args.containsAll(List.of(own, "14566:4566", "/tmp/default-data:/app/data")), args.toString());
+        }
+        String shown = run("config", "show").out();
+        assertTrue(shown.contains("/tmp/default-data"), shown);
+        assertTrue(startArgs("start", "--container", "floci-b").contains("4566:4566"));
+    }
+
+    @Test
+    void createWarnsAboutAPortAnotherProfileOfTheSameEmulatorUses() throws Exception {
+        assertEquals(0, profileCmd(ProductProfile.AWS, "create", "dev", "--container", "floci-dev", "--port", "14566").exit());
+
+        Run clash = profileCmd(ProductProfile.AWS, "create", "default", "--port", "14566");
+        assertTrue(clash.err().contains("Profile 'dev' already uses port 14566"), clash.err());
+
+        Run otherEmulator = profileCmd(ProductProfile.GCP, "create", "default-gcp", "--port", "14566");
+        assertEquals("", otherEmulator.err());
+
+        Run named = profileCmd(ProductProfile.AWS, "create", "dev2", "--container", "floci-dev2", "--port", "14566");
+        assertTrue(named.err().contains("Profile 'default' already uses port 14566"), named.err());
+    }
+
+    /** Nothing about the instance was asked for, so its built-in port and container are not news. */
+    @Test
+    void createDoesNotWarnAboutSettingsTheDefaultProfileLeavesOut() throws Exception {
+        assertEquals(0, profileCmd(ProductProfile.AWS, "create", "dev").exit());
+
+        assertEquals("", profileCmd(ProductProfile.AWS, "create", "default", "--security-opt", "label=disable").err());
+    }
 }
