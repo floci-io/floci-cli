@@ -17,7 +17,7 @@ import java.util.concurrent.Callable;
 public class CompletionCommand implements Callable<Integer> {
 
     @Mixin
-    GlobalOptions global;
+    GlobalOptions global = new GlobalOptions().withoutDefaultProfile();
 
     @Spec
     Model.CommandSpec spec;

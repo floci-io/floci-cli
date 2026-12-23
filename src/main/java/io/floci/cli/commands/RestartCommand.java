@@ -11,6 +11,7 @@ import io.floci.cli.output.Printer;
 import picocli.CommandLine.*;
 import picocli.CommandLine.Model.CommandSpec;
 
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 @Command(
@@ -132,25 +133,36 @@ public class RestartCommand implements Callable<Integer> {
     public StartCommand buildStartCommand() throws DockerException {
         // The outer parse's provider: its memoized profile is the snapshot the globals below were
         // resolved from, so the start settings cannot come from a newer version of the file.
-        StartCommand start = StartCommand.resolvedFor(profile, ProfileDefaultValueProvider.of(spec), global.profile, docker);
+        ProfileDefaultValueProvider provider = ProfileDefaultValueProvider.of(spec);
+        StartCommand start;
+        if (global.profile != null) {
+            start = StartCommand.resolvedFor(profile, provider, global.profile, docker);
+            // A profile that names no security options or address keeps the running instance's,
+            // rather than silently dropping them or publishing a loopback-only instance on every
+            // interface.
+            runningSettings().ifPresent(run -> {
+                if (start.bind == null) start.bind = run.bind();
+                if (start.securityOpts.isEmpty()) start.securityOpts = run.securityOpts();
+            });
+        } else {
+            // The container is the whole record of how it was started, flags included, so the
+            // default profile only decides when there is no container to read.
+            Optional<DockerClient.RunSettings> running = runningSettings();
+            start = running.isPresent() ? new StartCommand(profile, docker)
+                    : StartCommand.resolvedForDefault(profile, provider, global.container, docker);
+            running.ifPresent(run -> carryOver(start, run));
+        }
 
         // The real invocation's globals win: they already carry the profile plus any flag the
         // user passed, resolved once by the outer parse.
         start.global = global;
         start.pull = "missing";
         start.detach = false;
-        if (global.profile == null) {
-            carryOver(start);
-        } else {
-            // Profiles cannot specify security options, so keep the running instance's options.
-            // A profile that names no address also keeps the recorded bind address rather than
-            // silently publishing a loopback-only instance on every interface.
-            docker.inspectRunSettings(global.container, profile.defaultPort()).ifPresent(run -> {
-                if (start.bind == null) start.bind = run.bind();
-                start.securityOpts = run.securityOpts();
-            });
-        }
         return start;
+    }
+
+    private Optional<DockerClient.RunSettings> runningSettings() throws DockerException {
+        return docker.inspectRunSettings(global.container, profile.defaultPort());
     }
 
     // Without a profile, the running container is the only record of how it was started: its
@@ -158,18 +170,16 @@ public class RestartCommand implements Callable<Integer> {
     // move the instance to the default port and drop its state. Read before the stop, which
     // removes the container. Only a container that does not exist (an empty result) means
     // "start with the defaults"; a failed read is thrown, so the caller can stop before the stop.
-    private void carryOver(StartCommand start) throws DockerException {
-        docker.inspectRunSettings(global.container, profile.defaultPort()).ifPresent(run -> {
-            if (run.hostPort() != null) start.port = run.hostPort();
-            start.bind = run.bind();
-            if (run.image() != null) start.image = run.image();
-            if (run.persistSource() != null) start.persistDir = run.persistSource();
-            String services = run.env().get(profile.envVar("SERVICES"));
-            if (services != null) start.services = services;
-            String namespace = run.env().get(profile.envVar("DOCKER_RESOURCE_NAMESPACE"));
-            if (namespace != null) start.namespace = namespace;
-            start.securityOpts = run.securityOpts();
-        });
+    private void carryOver(StartCommand start, DockerClient.RunSettings run) {
+        if (run.hostPort() != null) start.port = run.hostPort();
+        start.bind = run.bind();
+        if (run.image() != null) start.image = run.image();
+        if (run.persistSource() != null) start.persistDir = run.persistSource();
+        String services = run.env().get(profile.envVar("SERVICES"));
+        if (services != null) start.services = services;
+        String namespace = run.env().get(profile.envVar("DOCKER_RESOURCE_NAMESPACE"));
+        if (namespace != null) start.namespace = namespace;
+        start.securityOpts = run.securityOpts();
     }
 
     // A new container that is up but has not answered yet cannot be started again: start refuses a

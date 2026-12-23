@@ -2,6 +2,7 @@ package io.floci.cli.commands.config;
 
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
+import io.floci.cli.commands.StartCommand;
 import io.floci.cli.config.Profile;
 import io.floci.cli.config.ProfileDefaultValueProvider;
 import io.floci.cli.config.ProfileStore;
@@ -57,7 +58,7 @@ public class ConfigProfileCommand implements Callable<Integer> {
         this.profile = profile;
         this.store = store;
         this.env = env;
-        this.global = new GlobalOptions(profile);
+        this.global = new GlobalOptions(profile).withoutDefaultProfile();
     }
 
     private final UnaryOperator<String> env;
@@ -87,6 +88,9 @@ public class ConfigProfileCommand implements Callable<Integer> {
 
     @Option(names = {"--bind"}, description = "create: host address this instance's port is published on", paramLabel = "<address>")
     String bind;
+
+    @Option(names = {"--security-opt"}, description = "create: Docker security option for this instance's container, repeatable", paramLabel = "<opt>")
+    List<String> securityOpts;
 
     @Spec
     CommandSpec spec;
@@ -163,6 +167,7 @@ public class ConfigProfileCommand implements Callable<Integer> {
         row.put("services", p.services);
         row.put("namespace", p.namespace);
         row.put("bind", p.bind);
+        row.put("securityOpts", p.securityOpts);
         return row;
     }
 
@@ -199,6 +204,7 @@ public class ConfigProfileCommand implements Callable<Integer> {
             if (p.services != null)   printer.println("  services:   " + p.services);
             if (p.namespace != null)  printer.println("  namespace:  " + p.namespace);
             if (p.bind != null)       printer.println("  bind:       " + p.bind);
+            if (p.securityOpts != null) printer.println("  securityOpts: " + String.join(", ", p.securityOpts));
             return 0;
         } catch (IOException e) {
             printer.error("Could not read profile: " + Causes.firstLine(e), "Fix or delete the profile file, then re-run the command.");
@@ -351,6 +357,15 @@ public class ConfigProfileCommand implements Callable<Integer> {
 
     private int createProfile(Printer printer, ProfileStore store) {
         if (name == null) { printer.error(nameRequired()); return ExitCode.USAGE; }
+        Optional<ProductProfile> defaultOf = ProductProfile.ofDefaultProfile(name);
+        if (defaultOf.isPresent() && !defaultOf.get().equals(profile)) {
+            // Written here it would silently configure the other emulator's every command.
+            printer.error("'" + name + "' is the default profile of '" + defaultOf.get().commandPrefix() + "', not of '"
+                    + profile.commandPrefix() + "'.\nRun '" + profile.commandPrefix() + " config profile create "
+                    + profile.defaultProfile() + "' for this product, or '" + defaultOf.get().commandPrefix()
+                    + " config profile create " + name + "' for that one.");
+            return ExitCode.USAGE;
+        }
         try {
             if (store.get(name).isPresent()) {
                 printer.error("Profile '" + name + "' already exists.\nDelete it first, or edit " + store.existingFile(name) + ".");
@@ -361,7 +376,15 @@ public class ConfigProfileCommand implements Callable<Integer> {
                         + "Pick a free port, for example " + (profile.defaultPort() + 10000) + ".");
                 return ExitCode.USAGE;
             }
-            Profile p = new Profile(profile, name);
+            String invalid = typed("--security-opt") ? StartCommand.securityOptError(securityOpts) : null;
+            if (invalid != null) {
+                printer.error(invalid);
+                return ExitCode.USAGE;
+            }
+            // The default profile applies to every command, so it holds only what was asked for:
+            // the product's own defaults need no copy that a later release would not update.
+            Profile p = defaultOf.isPresent() ? new Profile() : new Profile(profile, name);
+            p.name = name;
             // Only flags the user typed: the mixin's own values may come from FLOCI_* env vars, and
             // a provider-applied --profile, neither of which should be baked into a new file.
             if (typed("--container")) p.container = global.container;
@@ -372,6 +395,7 @@ public class ConfigProfileCommand implements Callable<Integer> {
             if (typed("--services")) p.services = services;
             if (typed("--namespace")) p.namespace = namespace;
             if (typed("--bind")) p.bind = bind;
+            if (typed("--security-opt")) p.securityOpts = List.copyOf(securityOpts);
 
             for (String warning : collisions(profile, store.list(), p)) {
                 printer.warn(warning);
@@ -382,7 +406,9 @@ public class ConfigProfileCommand implements Callable<Integer> {
                 return 0;
             }
             printer.println(Ansi.green("Created") + " profile '" + name + "' at " + store.profileFile(name));
-            printer.println(Ansi.gray("Start it with: " + profile.commandPrefix() + " start --profile " + name));
+            printer.println(Ansi.gray(defaultOf.isPresent()
+                    ? "It applies to every '" + profile.commandPrefix() + "' command run without --profile."
+                    : "Start it with: " + profile.commandPrefix() + " start --profile " + name));
             return 0;
         } catch (IOException e) {
             printer.error("Could not create profile: " + Causes.firstLine(e), "Check that ~/.floci/profiles is writable and re-run the command.");
