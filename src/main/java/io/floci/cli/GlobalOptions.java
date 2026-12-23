@@ -12,7 +12,9 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 import java.net.URI;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -50,6 +52,18 @@ public class GlobalOptions {
 
     // The value FLOCI_ENDPOINT supplied, if any: that is a choice, like typing --endpoint.
     private final String endpointFromEnv;
+
+    // The same for FLOCI_CONTAINER.
+    private final String containerFromEnv;
+
+    // Whether the product's default profile applies to this run: it exists and --profile is absent.
+    private boolean defaultProfileInEffect;
+
+    // What the default profile supplied, by option name. Can be empty while it is in effect: a
+    // profile may set only options that this command does not have.
+    private final Map<String, String> fromDefaultProfile = new HashMap<>();
+
+    private boolean usesDefaultProfile = true;
 
     // Whether the endpoint came from a profile's port. The string cannot say: a profile with
     // port 4566 yields the product's default endpoint, yet that port was chosen.
@@ -103,8 +117,50 @@ public class GlobalOptions {
     public GlobalOptions(ProductProfile product, UnaryOperator<String> envLookup) {
         this.product = product;
         this.endpointFromEnv = envLookup.apply(product.envVar("ENDPOINT"));
+        this.containerFromEnv = envLookup.apply(product.envVar("CONTAINER"));
         this.endpoint = envOr(envLookup, product.envVar("ENDPOINT"), product.defaultEndpoint());
         this.container = envOr(envLookup, product.envVar("CONTAINER"), product.defaultContainer());
+    }
+
+    /**
+     * For commands that manage the CLI itself: the default profile is not applied to them, so a
+     * broken one can still be shown, edited or deleted.
+     */
+    public GlobalOptions withoutDefaultProfile() {
+        usesDefaultProfile = false;
+        return this;
+    }
+
+    /** Whether the product's default profile applies when {@code --profile} is not given. */
+    public boolean usesDefaultProfile() {
+        return usesDefaultProfile;
+    }
+
+    /** Whether {@code FLOCI_ENDPOINT} or {@code FLOCI_CONTAINER} (per product) sets {@code option}. */
+    public boolean setByEnvironment(String option) {
+        return "--endpoint".equals(option) && endpointFromEnv != null
+                || "--container".equals(option) && containerFromEnv != null;
+    }
+
+    /** Called by the profile provider when it applies the default profile. */
+    public void defaultProfileApplies() {
+        defaultProfileInEffect = true;
+    }
+
+    /** Called by the profile provider for each option the default profile gives a value. */
+    public void suppliedByDefaultProfile(String option, String value) {
+        fromDefaultProfile.put(option, value);
+    }
+
+    /** Whether {@code option} got its value from the default profile. */
+    public boolean isFromDefaultProfile(String option) {
+        return fromDefaultProfile.containsKey(option);
+    }
+
+    /** The profile settings came from: {@code --profile}, or the default profile if there is one. */
+    public Optional<String> profileInEffect() {
+        if (profile != null) return Optional.of(profile);
+        return defaultProfileInEffect ? Optional.of(product.defaultProfile()) : Optional.empty();
     }
 
     // Matches picocli's ${VAR:-fallback}: only a NULL env var falls back — empty counts as set.
@@ -117,7 +173,8 @@ public class GlobalOptions {
      * The flags that select this instance again in a hint string: {@code " --profile x"} when a
      * profile was used (plus {@code " --container y"} when that was typed too, since it overrides
      * the profile's container), {@code " --container y"} for a non-default container, else
-     * empty. Values are shell-quoted, because hints are meant to be pasted.
+     * empty. What the default profile supplied is left out, since it applies to the pasted command
+     * too. Values are shell-quoted, because hints are meant to be pasted.
      */
     public String instanceSelector() {
         return selector(GlobalOptions::shellWord);
@@ -139,7 +196,7 @@ public class GlobalOptions {
             return ShellExport.isPosix(shell) && PLAIN_WORD.matcher(value).matches()
                     ? value : ShellExport.quoted(shell, value);
         });
-        return profile != null ? selector + " -o text" : selector;
+        return profileInEffect().isPresent() ? selector + " -o text" : selector;
     }
 
     private String selector(UnaryOperator<String> quote) {
@@ -147,10 +204,12 @@ public class GlobalOptions {
         if (profile != null) {
             selector = " --profile " + quote.apply(profile);
             if (typed("--container")) selector += " --container " + quote.apply(container);
-        } else if (typed("--container") || !product.defaultContainer().equals(container)) {
+        } else if (typed("--container") || !product.defaultContainer().equals(container)
+                && !isFromDefaultProfile("--container")) {
             selector = " --container " + quote.apply(container);
         }
-        if (typed("--endpoint") || (profile == null && !product.defaultEndpoint().equals(endpoint))) {
+        if (typed("--endpoint") || (profile == null && !product.defaultEndpoint().equals(endpoint)
+                && !endpoint.equals(fromDefaultProfile.get("--endpoint")))) {
             selector += " --endpoint " + quote.apply(endpoint);
         }
         return selector;

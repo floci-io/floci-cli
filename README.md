@@ -340,7 +340,8 @@ set. `--json` wins when it is combined with `--output`.
 --profile <name>            Load settings from ~/.floci/profiles/<name>.yaml
 ```
 
-Explicit flags override the profile; the profile overrides the environment variables.
+Explicit flags override the profile; the profile overrides the environment variables. Without
+`--profile`, the [default profile](#the-default-profile) applies, below the environment variables.
 
 ### GCP global flags
 
@@ -356,7 +357,8 @@ Explicit flags override the profile; the profile overrides the environment varia
 --profile <name>            Load settings from ~/.floci/profiles/<name>.yaml
 ```
 
-Explicit flags override the profile; the profile overrides the environment variables.
+Explicit flags override the profile; the profile overrides the environment variables. Without
+`--profile`, the [default profile](#the-default-profile) applies, below the environment variables.
 
 ### Azure global flags
 
@@ -372,7 +374,8 @@ Explicit flags override the profile; the profile overrides the environment varia
 --profile <name>            Load settings from ~/.floci/profiles/<name>.yaml
 ```
 
-Explicit flags override the profile; the profile overrides the environment variables.
+Explicit flags override the profile; the profile overrides the environment variables. Without
+`--profile`, the [default profile](#the-default-profile) applies, below the environment variables.
 
 ### OCI global flags
 
@@ -388,7 +391,8 @@ Explicit flags override the profile; the profile overrides the environment varia
 --profile <name>            Load settings from ~/.floci/profiles/<name>.yaml
 ```
 
-Explicit flags override the profile; the profile overrides the environment variables.
+Explicit flags override the profile; the profile overrides the environment variables. Without
+`--profile`, the [default profile](#the-default-profile) applies, below the environment variables.
 
 > **Port auto-detection:** `status`, `version`, `wait`, and `env` automatically derive the correct
 > endpoint from the container's port mapping. You don't need to pass `--endpoint` when using
@@ -512,11 +516,16 @@ labeling off for the Floci container instead:
 floci start --security-opt label=disable
 ```
 
+To keep the option for every start, put it in the [default profile](#the-default-profile):
+
+```sh
+floci config profile create default --security-opt label=disable
+```
+
 `--security-opt` accepts `name=value`, `name:value`, or `no-new-privileges` and can be repeated.
 Malformed syntax is rejected before a container is replaced; engine-specific values are passed unchanged. `floci restart`
-passes back the security options `docker inspect` reports for the running container, including
-when `--profile` is used. The profile still controls its other settings; security options are
-retained because profiles cannot specify them. An inspected inline seccomp profile cannot be
+passes back the security options `docker inspect` reports for the running container. With
+`--profile`, the profile's `securityOpts` replace them if it sets any. An inspected inline seccomp profile cannot be
 reused as a file path: restart aborts before stopping or removing the container and explains how to provide
 the original seccomp file to `start`. The restart error provides a complete replacement command,
 including the resolved image, port, bind, persistence and other security options. The original
@@ -857,7 +866,8 @@ floci config show                          # show active configuration
 floci config default-product aws|gcp|az|oci  # set the default product (persisted to ~/.floci/config.yaml)
 floci config profile list                  # list saved profiles: container, port, data dir
 floci config profile create <name>         # create a new profile with the tree's defaults
-floci config profile create <name> --container <c> --port <p> --persist <dir> --services <csv> --image <img> --namespace <ns> --bind <addr>
+floci config profile create <name> --container <c> --port <p> --persist <dir> --services <csv> --image <img> --namespace <ns> --bind <addr> --security-opt <opt>
+floci config profile create default --security-opt label=disable  # settings for every command run without --profile
 floci config profile show <name>           # show a profile
 floci config profile show <name> --json    # the same keys as one row of `config profile list --json`
 floci config profile edit <name>           # open the profile in $VISUAL or $EDITOR, then check it still reads
@@ -906,6 +916,8 @@ persistDir: /tmp/floci-persist
 services: s3,lambda
 namespace: team-probe
 bind: 127.0.0.1
+securityOpts:
+  - label=disable
 output: json
 ```
 
@@ -923,11 +935,12 @@ have that flag:
 | `services` | `--services` | `start`; `restart` re-applies it through the start it runs |
 | `namespace` | `--namespace` | `start`; `restart` re-applies it through the start it runs |
 | `bind` | `--bind` | `start`; `restart` re-applies it through the start it runs |
+| `securityOpts` (a list) | `--security-opt`, once per entry; typing the flag replaces the whole list | `start`; `restart` re-applies it through the start it runs |
 
 Resolution order, highest first:
 
 ```
-command-line flag  >  --profile <name>  >  FLOCI_* environment variable  >  built-in default
+command-line flag  >  --profile <name>  >  FLOCI_* environment variable  >  default profile  >  built-in default
 ```
 
 So `floci start --profile probe --container other` starts `other`, and a profile beats a
@@ -946,8 +959,37 @@ expect.
 > AWS tree will start a GCP container; name them accordingly.
 
 > `floci restart --profile <name>` re-applies the profile's `persistDir`, so state survives the
-> restart. A plain `floci restart` has no `--persist` flag of its own and still falls back to the
-> defaults.
+> restart. A plain `floci restart` keeps the settings of the container it replaces, so to apply an
+> edited default profile to a running instance, name it: `floci restart --profile default`.
+
+##### The default profile
+
+Commands run without `--profile` use the product's default profile, if you have created one. Each
+product has its own, because a port or data directory meant for one emulator must not reach another:
+
+| Tree | Default profile |
+|---|---|
+| `floci aws` | `default` |
+| `floci gcp` | `default-gcp` |
+| `floci az` | `default-az` |
+| `floci oci` | `default-oci` |
+
+```sh
+floci config profile create default --security-opt label=disable --persist ~/.floci/data/aws
+floci start                                # uses both settings
+floci config profile edit default          # change them later
+floci config profile delete default        # back to the built-in defaults
+floci gcp config profile create default-gcp --security-opt label=disable
+```
+
+- It holds only the settings you give it, and everything else keeps its built-in default.
+- `--profile <name>` replaces it; the two are not merged.
+- When `--container` or `FLOCI_CONTAINER` selects another container, the default profile's
+  `endpoint`, `port`, `persistDir` and `namespace` do not apply, since they describe the default
+  instance. The other settings do.
+- `floci config show` names the default profile when it is in use, and prints what it sets.
+- A `default.yaml` written by an earlier version was only used with `--profile default`. It now
+  applies to every `floci aws` command as well.
 
 #### Running several instances side by side
 
@@ -1073,7 +1115,7 @@ Where a command's codes carry a specific meaning a script can rely on:
 | `stop` | stopped, or was not running | no such container, or Docker failed | bad flag or profile |
 | `reset` | state reset | declined, not available on this server, no running instance to reset, or the configuration names two different servers | no terminal to ask on and no `--yes` |
 | `config validate` | no errors (warnings allowed) | errors found, or the file cannot be read | bad flag |
-| `config profile ...` | done | not found, already exists, cannot be read, or (for `edit`) no editor is set, the editor failed or the file no longer parses | unknown action, missing or invalid profile name, `--port` out of range |
+| `config profile ...` | done | not found, already exists, cannot be read, or (for `edit`) no editor is set, the editor failed or the file no longer parses | unknown action, missing or invalid profile name, another product's default profile name (`create`), `--port` out of range, an invalid `--security-opt` value |
 | `config default-product` | saved | the file cannot be written | not `aws`, `gcp`, `az` or `oci` |
 | `env` | variables printed | the selected container has no known endpoint | `--shell` is not supported, `--service` names an unknown service (`gcp`, `az`) or `--format` is not `connection-string` or `sdk-vars` (`az`) |
 | `completion` | script printed | | the shell is not `bash` or `zsh` |

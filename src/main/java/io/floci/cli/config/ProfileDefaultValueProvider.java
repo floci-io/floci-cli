@@ -11,6 +11,8 @@ import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,10 +25,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * the command line, and only after the command's own arguments have been processed — which gives
  * the precedence this CLI documents, for free:
  *
- * <pre>CLI flag &gt; profile &gt; environment variable &gt; product default</pre>
+ * <pre>CLI flag &gt; --profile &gt; environment variable &gt; default profile &gt; product default</pre>
  *
  * The environment variable and product default live in the {@code GlobalOptions} field initial
  * values, which picocli keeps whenever this provider returns {@code null}.
+ *
+ * <p>Without {@code --profile}, the product's {@link io.floci.cli.ProductProfile#defaultProfile()
+ * default profile} is applied if it exists. Nobody asked for it on this run, so it yields to the
+ * environment, and when another container is selected it withholds the settings that belong to its
+ * own instance.
  */
 public class ProfileDefaultValueProvider implements IDefaultValueProvider {
 
@@ -36,6 +43,12 @@ public class ProfileDefaultValueProvider implements IDefaultValueProvider {
     // the positionals and the parent commands, which carry no --profile of their own.
     private String resolvedName;
     private Profile resolved;
+
+    // Names of default profiles found missing, so their absence is part of the same snapshot.
+    private final Set<String> absent = new HashSet<>();
+
+    // What the last parse applied: 'resolved', less anything a default profile withheld.
+    private Profile applied;
 
     public ProfileDefaultValueProvider(ProfileStore store) {
         this.store = store;
@@ -62,12 +75,13 @@ public class ProfileDefaultValueProvider implements IDefaultValueProvider {
     }
 
     /**
-     * The profile this provider resolved during the last parse, if any. Reading it costs nothing
+     * The profile the last parse applied, if any: the one {@code --profile} named, or the
+     * product's default profile without what it withheld. Reading it costs nothing
      * and, crucially, costs no second read of the file: a caller that needs both which keys the
      * profile declares and what they expand to gets both from one snapshot.
      */
     public Optional<Profile> resolved() {
-        return Optional.ofNullable(resolved);
+        return Optional.ofNullable(applied);
     }
 
     @Override
@@ -79,26 +93,68 @@ public class ProfileDefaultValueProvider implements IDefaultValueProvider {
         // Group commands, the root, and `update` carry no GlobalOptions mixin.
         OptionSpec profileOption = command.findOption("--profile");
         if (profileOption == null || !command.mixins().containsKey("global")) return null;
+        GlobalOptions global = (GlobalOptions) command.mixins().get("global").userObject();
         String name = profileOption.getValue();
-        if (name == null) return null;
+        boolean isDefault = name == null;
+        if (isDefault) {
+            if (!global.usesDefaultProfile()) return null;
+            name = global.product.defaultProfile();
+        }
 
         // Help renders ${DEFAULT-VALUE} through this provider, so a good profile's values show up
         // in `--help`. A bad one must not stop `floci start --profile typo --help` from printing
         // its usage, so only then is the failure swallowed.
         Profile profile;
         try {
-            profile = resolve(name, command.commandLine());
+            profile = isDefault ? resolveDefault(name, command.commandLine()) : resolve(name, command.commandLine());
         } catch (ProfileNotFoundException e) {
             if (helpRequested(command)) return null;
             throw e;
         }
+        if (profile != null && isDefault && selectsAnotherContainer(command, global, profile)) {
+            profile = profile.withoutInstanceSettings();
+        }
+        applied = profile;
+        if (profile == null) return null;
+        if (isDefault) global.defaultProfileApplies();
         for (String optionName : option.names()) {
-            GlobalOptions global = (GlobalOptions) command.mixins().get("global").userObject();
+            if (isDefault && global.setByEnvironment(optionName)) return null;
             if ("--endpoint".equals(optionName) && profile.port != null) global.endpointCameFromProfilePort();
             String value = ProfileDefaults.valueFor(profile, optionName, global.product);
-            if (value != null) return value;
+            if (value != null) {
+                if (isDefault) global.suppliedByDefaultProfile(optionName, value);
+                return value;
+            }
         }
         return null;
+    }
+
+    // Whether a flag or the environment picked a container other than the default profile's own.
+    // The port, state directory and namespace of the default instance would be wrong for it.
+    private static boolean selectsAnotherContainer(CommandSpec command, GlobalOptions global, Profile profile) {
+        boolean typed = !command.findOption("--container").stringValues().isEmpty();
+        if (!typed && !global.setByEnvironment("--container")) return false;
+        String own = profile.container != null ? interpolated(profile.container) : global.product.defaultContainer();
+        return !global.container.equals(own);
+    }
+
+    // What picocli makes of a value holding ${env:...} and the like when it applies it as a default,
+    // asked of picocli itself so the two cannot disagree.
+    private static String interpolated(String value) {
+        if (!value.contains("${")) return value;
+        OptionSpec option = OptionSpec.builder("--value").type(String.class).defaultValue(value).build();
+        new CommandLine(CommandSpec.create().addOption(option)).parseArgs();
+        return option.getValue();
+    }
+
+    // The default profile is optional: when there is none, nothing is applied.
+    private Profile resolveDefault(String name, CommandLine commandLine) {
+        if (absent.contains(name)) return null;
+        if (!name.equals(resolvedName) && !Files.exists(store.existingFile(name))) {
+            absent.add(name);
+            return null;
+        }
+        return resolve(name, commandLine);
     }
 
     private static boolean helpRequested(CommandSpec command) {

@@ -19,11 +19,13 @@ public class Profile {
     public String services;
     public String namespace;
     public String bind;
+    public List<String> securityOpts;
     public String output;
 
     /** The keys a profile file may set: every field above. Pinned against them by a test. */
     public static final List<String> KNOWN_KEYS = List.of(
-            "name", "endpoint", "container", "image", "port", "persistDir", "services", "namespace", "bind", "output");
+            "name", "endpoint", "container", "image", "port", "persistDir", "services", "namespace", "bind",
+            "securityOpts", "output");
 
     // Unknown keys stay readable for forward compatibility, but are recorded so a misspelled one
     // ('persist_dir') can be reported instead of silently dropping the setting.
@@ -49,5 +51,20 @@ public class Profile {
         this.container = product.defaultContainer();
         this.image = product.defaultImageRef();
         this.port = product.defaultPort();
+    }
+
+    /**
+     * This profile without the settings that identify one instance: where it is, its state and its
+     * child containers. What is left describes the machine or a preference, so it fits any instance.
+     */
+    Profile withoutInstanceSettings() {
+        Profile p = new Profile();
+        p.name = name;
+        p.image = image;
+        p.services = services;
+        p.bind = bind;
+        p.securityOpts = securityOpts;
+        p.output = output;
+        return p;
     }
 }
