@@ -13,6 +13,13 @@ import java.util.regex.Pattern;
 
 public class AzCliConnectionStringCheck implements Check {
 
+    /**
+     * The host printed for a local emulator. It must be an IP address: the .NET Storage SDK reads the
+     * account from the URL path only for an IP host (or an Azurite port), and with a hostname it takes
+     * the account as the container name.
+     */
+    public static final String LOOPBACK_HOST = "127.0.0.1";
+
     private final UnaryOperator<String> env;
 
     public AzCliConnectionStringCheck() {
@@ -52,7 +59,7 @@ public class AzCliConnectionStringCheck implements Check {
         }
 
         int port = effectivePort != -1 ? effectivePort : 4577;
-        String suggested = buildConnectionString("devstoreaccount1", "http://localhost.floci.io:" + port);
+        String suggested = buildConnectionString("devstoreaccount1", "http://" + LOOPBACK_HOST + ":" + port);
         return CheckResult.warn("az.cli.connection-string",
                 "AZURE_STORAGE_CONNECTION_STRING is not set",
                 ShellExport.formatExport("bash", "AZURE_STORAGE_CONNECTION_STRING", suggested));

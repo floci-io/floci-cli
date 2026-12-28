@@ -58,7 +58,7 @@ public class AzEnvCommand implements Callable<Integer> {
 
     @Option(names = {"--host"},
             description = {"Override the endpoint hostname (or set FLOCI_AZ_HOST).",
-                    "Default: selected host; localhost.floci.io for loopback."},
+                    "Default: selected host; 127.0.0.1 for loopback."},
             paramLabel = "<host>")
     String host = System.getenv("FLOCI_AZ_HOST");
 
@@ -249,6 +249,6 @@ public class AzEnvCommand implements Callable<Integer> {
             return url.replaceFirst("/*([?#].*)?$", "");
         }
         int port = AzCliConnectionStringCheck.endpointPort(endpoint);
-        return "http://" + (host == null ? "localhost.floci.io" : host) + ":" + (port == -1 ? 4577 : port);
+        return "http://" + (host == null ? AzCliConnectionStringCheck.LOOPBACK_HOST : host) + ":" + (port == -1 ? 4577 : port);
     }
 }
