@@ -51,7 +51,8 @@ Limit with `--service blob,queue`.
 
 For a remote instance, pass `floci az env --endpoint https://remote.example:14577`
 or select its profile. Both modes keep the remote hostname, scheme and port; loopback
-endpoints are printed as `http://localhost.floci.io:<port>`. With `--host` or `FLOCI_AZ_HOST`
+endpoints are printed as `http://127.0.0.1:<port>`, because the .NET Storage SDK misreads a
+hostname there (it takes the account as the container name). With `--host` or `FLOCI_AZ_HOST`
 the output is `http://<host>:<port>`, for an https endpoint too. In both forms `<port>` is
 the endpoint's port, or 4577 when it has none.
 

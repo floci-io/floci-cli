@@ -245,17 +245,19 @@ class AzEnvCommandTest {
         assertTrue(sdkVars.contains("export AZURE_STORAGE_BLOB_ENDPOINT='" + endpoint + "/devstoreaccount1'"), sdkVars);
     }
 
+    // The .NET Storage SDK takes the account as the container name when the host is not an IP address.
     @ParameterizedTest
     @CsvSource({
-            "http://localhost:14577, http://localhost.floci.io:14577",
-            "http://127.0.0.1:14577/, http://localhost.floci.io:14577",
-            "https://localhost:14577, http://localhost.floci.io:14577",
-            "localhost:14577, http://localhost.floci.io:14577",
-            "http://localhost, http://localhost.floci.io:4577",
-            "localhost:14577?next=http://x, http://localhost.floci.io:14577",
-            "'', http://localhost.floci.io:4577"
+            "http://localhost:14577, http://127.0.0.1:14577",
+            "http://127.0.0.1:14577/, http://127.0.0.1:14577",
+            "http://localhost.floci.io:14577, http://127.0.0.1:14577",
+            "https://localhost:14577, http://127.0.0.1:14577",
+            "localhost:14577, http://127.0.0.1:14577",
+            "http://localhost, http://127.0.0.1:4577",
+            "localhost:14577?next=http://x, http://127.0.0.1:14577",
+            "'', http://127.0.0.1:4577"
     })
-    void aLoopbackOrEmptyEndpointKeepsTheLocalHostname(String selected, String expected) throws Exception {
+    void aLoopbackOrEmptyEndpointIsExportedAsAnIpAddress(String selected, String expected) throws Exception {
         endpoint = selected;
 
         assertExports(expected);
@@ -323,10 +325,10 @@ class AzEnvCommandTest {
             "http://floci_az:4577, http://floci_az, 4577",
             "https://floci_az:14577, https://floci_az, 14577",
             "remote.example:14577, http://remote.example, 14577",
-            "localhost:4577, http://localhost.floci.io, 4577",
+            "localhost:4577, http://127.0.0.1, 4577",
             "'http://[2001:db8::12]:14577', 'http://[2001:db8::12]', 14577",
-            "http://localhost, http://localhost.floci.io, 4577",
-            "'', http://localhost.floci.io, 4577"
+            "http://localhost, http://127.0.0.1, 4577",
+            "'', http://127.0.0.1, 4577"
     })
     void doctorReportsAnotherPort(String selected, String exportedHost, String port) {
         CheckResult result = doctor(selected, connectionString(exportedHost + ":5000"));
@@ -340,6 +342,6 @@ class AzEnvCommandTest {
     void doctorSuggestsTheWellKnownDevKey() {
         String fix = new AzCliConnectionStringCheck(name -> null).run("http://localhost:14577", A).fix();
 
-        assertTrue(fix.contains(connectionString("http://localhost.floci.io:14577")), fix);
+        assertTrue(fix.contains(connectionString("http://127.0.0.1:14577")), fix);
     }
 }

@@ -631,7 +631,8 @@ See the [Python Secret Manager recipe](skills/floci/references/gcp.md#python-sec
 
 Prints Azure connection variables for the running Floci Azure instance.
 The connection string contains `;` separators, so the emitted value is single-quoted (as it is in every tree's `env` output) and is safe to `eval`.
-A loopback endpoint is printed as `http://localhost.floci.io:<port>`. Remote endpoints keep their
+A loopback endpoint is printed as `http://127.0.0.1:<port>`: the .NET Storage SDK needs an IP
+address there, and with a hostname it takes the account as the container name. Remote endpoints keep their
 hostname, scheme and port, and get no port when none is specified. With `--host` (or
 `FLOCI_AZ_HOST`) the output is always `http://<host>:<port>`. In both forms `<port>` is the
 endpoint's port, or 4577 when it has none.
@@ -658,12 +659,12 @@ floci az env -o json                                # structured output
 |----------|---------------|
 | `AZURE_STORAGE_ACCOUNT` | `devstoreaccount1` |
 | `AZURE_STORAGE_KEY` | Azurite dev key |
-| `AZURE_STORAGE_BLOB_ENDPOINT` | `http://localhost.floci.io:<port>/devstoreaccount1` |
-| `AZURE_STORAGE_QUEUE_ENDPOINT` | `http://localhost.floci.io:<port>/devstoreaccount1-queue` |
-| `AZURE_STORAGE_TABLE_ENDPOINT` | `http://localhost.floci.io:<port>/devstoreaccount1-table` |
-| `AZURE_FUNCTIONS_ENDPOINT` | `http://localhost.floci.io:<port>/devstoreaccount1-functions` |
-| `AZURE_APP_CONFIGURATION_ENDPOINT` | `http://localhost.floci.io:<port>/devstoreaccount1-appconfig` |
-| `AZURE_KEY_VAULT_ENDPOINT` | `http://localhost.floci.io:<port>/devstoreaccount1-keyvault` |
+| `AZURE_STORAGE_BLOB_ENDPOINT` | `http://127.0.0.1:<port>/devstoreaccount1` |
+| `AZURE_STORAGE_QUEUE_ENDPOINT` | `http://127.0.0.1:<port>/devstoreaccount1-queue` |
+| `AZURE_STORAGE_TABLE_ENDPOINT` | `http://127.0.0.1:<port>/devstoreaccount1-table` |
+| `AZURE_FUNCTIONS_ENDPOINT` | `http://127.0.0.1:<port>/devstoreaccount1-functions` |
+| `AZURE_APP_CONFIGURATION_ENDPOINT` | `http://127.0.0.1:<port>/devstoreaccount1-appconfig` |
+| `AZURE_KEY_VAULT_ENDPOINT` | `http://127.0.0.1:<port>/devstoreaccount1-keyvault` |
 
 **After `floci az setup`**, both modes also export:
 
