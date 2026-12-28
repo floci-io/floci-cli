@@ -45,7 +45,8 @@ needs `podman` on `PATH`); `DOCKER_SOCK` overrides it, even alongside `DOCKER_HO
 `doctor` shows the resolved endpoint. In Compose, mount the socket explicitly. With SELinux
 enforcing (for example the `podman machine` VM), `java.net.BindException: Permission denied` means
 the container's label blocks the socket: run `floci <tree> start --security-opt label=disable`
-(`docker run` takes the same flag). Relabeling the mount with `:z` is not enough.
+(`docker run` takes the same flag). `floci aws config profile create default --security-opt label=disable`
+keeps it for every start (`default-gcp`, `default-az` and `default-oci` in the other trees). Relabeling the mount with `:z` is not enough.
 
 **Child containers vanish or another instance's tasks get killed**
 Two instances share a Docker host without distinct namespaces. See namespaces.md.

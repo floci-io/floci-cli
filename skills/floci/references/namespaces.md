@@ -26,7 +26,8 @@ no namespace carry the same ECS owner label and remove each other's task contain
 | Profile field | `namespace: <ns>` | same | same | same |
 | Emulator env var (Compose) | `FLOCI_DOCKER_RESOURCE_NAMESPACE` | `FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE` | `FLOCI_AZ_DOCKER_RESOURCE_NAMESPACE` | `FLOCI_OCI_DOCKER_RESOURCE_NAMESPACE` |
 
-Precedence for CLI-started instances: `--namespace` flag > profile `namespace` > derived from
+Precedence for CLI-started instances: `--namespace` flag > profile `namespace` (`--profile`, else the
+tree's default profile, which only covers its own container) > derived from
 the effective container name (which `FLOCI_CONTAINER`, `FLOCI_GCP_CONTAINER`,
 `FLOCI_AZ_CONTAINER` or `FLOCI_OCI_CONTAINER` can set). The
 `*_DOCKER_RESOURCE_NAMESPACE` variables in your shell are not read by floci-cli; they only apply

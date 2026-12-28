@@ -10,6 +10,13 @@ import io.floci.cli.ProductProfile;
  */
 public final class ProfileDefaults {
 
+    /**
+     * Joins a list-valued field into the one string a default-value provider can return; the
+     * option it feeds declares this as its {@code split}. A control character, because the values
+     * themselves may hold commas ({@code label=level:s0:c100,c200}).
+     */
+    public static final String LIST_SEPARATOR = "\u001f";
+
     private ProfileDefaults() {}
 
     public static String valueFor(Profile profile, String optionName, ProductProfile product) {
@@ -45,6 +52,8 @@ public final class ProfileDefaults {
             case "--services"  -> profile.services;
             case "--namespace" -> profile.namespace;
             case "--bind"      -> profile.bind;
+            case "--security-opt" -> profile.securityOpts == null || profile.securityOpts.isEmpty()
+                    ? null : String.join(LIST_SEPARATOR, profile.securityOpts);
             case "--output"    -> profile.output;
             default -> null;
         };

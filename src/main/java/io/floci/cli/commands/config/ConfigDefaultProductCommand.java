@@ -21,7 +21,7 @@ import java.util.concurrent.Callable;
 public class ConfigDefaultProductCommand implements Callable<Integer> {
 
     @Mixin
-    GlobalOptions global;
+    GlobalOptions global = new GlobalOptions().withoutDefaultProfile();
 
     private final GlobalConfigStore store;
 

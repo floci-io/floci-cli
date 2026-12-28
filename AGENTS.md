@@ -103,13 +103,16 @@ To add a check: create a class in `doctor/checks/`, then add it to `dockerChecks
 **`--profile` is applied by exactly one class; do not add per-command profile reads.** `ProfileDefaultValueProvider` is a picocli `IDefaultValueProvider` registered once in `FlociCli.buildCommandLine(...)`; picocli propagates it to the whole subcommand tree and consults it *only* for options the user did not pass, *after* that command's arguments have been processed. That yields the documented precedence for free:
 
 ```
-command-line flag  >  --profile <name>  >  FLOCI_* env var  >  product default
+command-line flag  >  --profile <name>  >  FLOCI_* env var  >  default profile  >  product default
 ```
 
 (the env var and product default are the `GlobalOptions` field initial values, which picocli keeps whenever the provider returns `null`).
 
+Without `--profile` the provider applies `ProductProfile.defaultProfile()` (`default` for AWS, `default-<name>` otherwise) if that file exists. `global.profile` stays `null` then: use `global.profileInEffect()` to ask whether any profile supplied settings. A default profile yields to `FLOCI_*`, withholds `endpoint`, `port`, `persistDir` and `namespace` when another container is selected (`Profile.withoutInstanceSettings`), and is written by `create` without the product's defaults. A plain `restart` reads the running container, not the default profile. Commands that manage the CLI itself (`config profile`, `config default-product`, `completion`) opt out with `GlobalOptions.withoutDefaultProfile()`, so a broken default profile can still be repaired.
+
 Rules when touching this:
 
+- A list-valued field (`securityOpts`) reaches picocli as one string joined with `ProfileDefaults.LIST_SEPARATOR`, which its option declares as `split`.
 - The field→flag mapping lives in `ProfileDefaults.valueFor` as a pure function, matched on **exact** option names. `--service` (wait/logs/env) is not `--services`; `--profile-name` (`floci oci setup`) is not `--profile`.
 - The provider is called for positionals and for commands with no `GlobalOptions` mixin (`update`, the group commands, the root); both guards must stay.
 - Register it **programmatically**. The annotation form `@Command(defaultValueProvider = ...)` makes picocli instantiate it reflectively and would need a `reflect-config.json` entry.
@@ -127,7 +130,7 @@ An instance is a profile: its container name is its identity, its port is the on
 - Instance-independent state (the OCI CLI profile from `floci oci setup`) may stay shared.
 - `StartCommand.resourceNamespace()` passes the emulator's `<PREFIX>_DOCKER_RESOURCE_NAMESPACE`: explicit `--namespace`/profile `namespace` (verbatim), else `ProductProfile.resourceNamespace(container)`: nothing for the default container, otherwise the container name minus the `<defaultContainer>-` prefix (the emulator adds `floci-<cloud>-` itself, so keeping it would stutter). It scopes the child containers each emulator launches and its orphan sweeps; never derive one for the default container (it would rename existing users' child containers).
 - On a non-default `--port`, `start` also passes `<PREFIX>_BASE_URL`, the endpoint with that port (`http://localhost:<port>` by default): every emulator builds returned URLs (SQS `QueueUrl`, OCI invoke endpoint) from it, and its default names the product port.
-- `config profile create` takes `--container --port --persist --services --image --namespace --bind` (and `--endpoint`); it reads only flags the user typed (`ParseResult.hasMatchedOption`), never values the profile provider or `FLOCI_*` env vars applied.
+- `config profile create` takes `--container --port --persist --services --image --namespace --bind --security-opt` (and `--endpoint`); it reads only flags the user typed (`ParseResult.hasMatchedOption`), never values the profile provider or `FLOCI_*` env vars applied.
 
 ### Self-update
 

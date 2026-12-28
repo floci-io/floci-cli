@@ -1,6 +1,8 @@
 package io.floci.cli;
 
 import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * The single source of per-product configuration for the unified command tree.
@@ -41,6 +43,20 @@ public record ProductProfile(
     /** Always names the tree: a bare {@code floci} goes to whatever default product is configured. */
     public String explicitCommandPrefix() {
         return "floci " + name;
+    }
+
+    /**
+     * The config profile this tree applies when no {@code --profile} is given. One per product:
+     * profiles are shared by every tree, and a port or state directory meant for one emulator must
+     * not reach another.
+     */
+    public String defaultProfile() {
+        return "aws".equals(name) ? "default" : "default-" + name;
+    }
+
+    /** The product whose {@link #defaultProfile()} is {@code profileName}, if it is one. */
+    public static Optional<ProductProfile> ofDefaultProfile(String profileName) {
+        return Stream.of(AWS, GCP, AZ, OCI).filter(p -> p.defaultProfile().equals(profileName)).findFirst();
     }
 
     /**

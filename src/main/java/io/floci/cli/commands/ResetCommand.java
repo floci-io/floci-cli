@@ -179,7 +179,7 @@ public class ResetCommand implements Callable<Integer> {
     private boolean containerSupplied() {
         if (!profile.defaultContainer().equals(global.container)) return true;
         if (env.apply(profile.envVar("CONTAINER")) != null) return true;
-        return global.profile != null
+        return global.profileInEffect().isPresent()
                 && ProfileDefaultValueProvider.of(spec).resolved().map(p -> p.container != null).orElse(false);
     }
 

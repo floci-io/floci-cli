@@ -171,8 +171,8 @@ One-time per instance, before using the native CLI:
 Both `start` on a stopped container and `restart` remove the container and create a new one.
 `restart` keeps the settings (port, image, services, persist dir, namespace, bind address, security options) but
 not in-memory state, and on Azure the new container has a new certificate, so `floci az setup`
-must be run again. With `--profile`, the profile supplies its settings while the running
-container still supplies security options, which profiles cannot specify. `start` on a running container fails; on a stopped one it uses only its own
+must be run again. With `--profile`, the profile supplies its settings; the running container
+still supplies the bind address and security options when the profile sets none. `start` on a running container fails; on a stopped one it uses only its own
 flags and profile, so a bind address meant to last belongs in the profile. If restart fails
 after removal, follow stderr: a start command that retries with the same settings, or `logs`
 and `wait` when the new container is up but not ready. Neither restores in-memory state.
@@ -209,7 +209,9 @@ and `wait` when the new container is up but not ready. Neither restores in-memor
 
 An instance is a profile: its container name is its identity, its port must be unique, and
 its Docker resource namespace keeps the containers it launches apart from other instances.
-Pass the same `--profile <name>` to every command for that instance. Details and the
+Pass the same `--profile <name>` to every command for that instance. Without `--profile`, the
+tree's default profile applies if the user created one (`default` for AWS, `default-gcp`,
+`default-az`, `default-oci`); `floci <tree> config show` prints what it sets. Details and the
 namespace derivation rules are in [references/namespaces.md](references/namespaces.md).
 
 ```sh

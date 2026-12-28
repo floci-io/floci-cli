@@ -7,6 +7,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Pins which CLI option each Profile field feeds, and which options it must leave alone. */
@@ -24,6 +26,7 @@ class ProfileDefaultsTest {
         p.output = "json";
         p.namespace = "team-b";
         p.bind = "127.0.0.1";
+        p.securityOpts = List.of("label=disable", "no-new-privileges");
         return p;
     }
 
@@ -41,6 +44,15 @@ class ProfileDefaultsTest {
     })
     void mapsEveryProfileField(String option, String expected) {
         assertEquals(expected, ProfileDefaults.valueFor(fullProfile(), option), option);
+    }
+
+    @Test
+    void joinsSecurityOptionsWithTheSeparatorTheirOptionSplitsOn() {
+        assertEquals("label=disable" + ProfileDefaults.LIST_SEPARATOR + "no-new-privileges",
+                ProfileDefaults.valueFor(fullProfile(), "--security-opt"));
+        Profile empty = new Profile();
+        empty.securityOpts = List.of();
+        assertNull(ProfileDefaults.valueFor(empty, "--security-opt"));
     }
 
     @ParameterizedTest

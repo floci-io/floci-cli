@@ -3,6 +3,7 @@ package io.floci.cli.commands;
 import io.floci.cli.GlobalOptions;
 import io.floci.cli.ProductProfile;
 import io.floci.cli.config.ProfileDefaultValueProvider;
+import io.floci.cli.config.ProfileDefaults;
 import io.floci.cli.docker.DockerClient;
 import io.floci.cli.docker.DockerException;
 import io.floci.cli.doctor.CheckResult;
@@ -84,7 +85,8 @@ public class StartCommand implements Callable<Integer> {
     // Docker's own name rule: the emulators put the namespace inside child container names.
     private static final Pattern NAMESPACE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]*");
 
-    @Option(names = {"--security-opt"}, description = "Docker security option for the emulator container, repeatable (label=disable lets it reach the Docker socket on SELinux hosts)", paramLabel = "<opt>")
+    @Option(names = {"--security-opt"}, description = "Docker security option for the emulator container, repeatable (label=disable lets it reach the Docker socket on SELinux hosts)", paramLabel = "<opt>",
+            split = ProfileDefaults.LIST_SEPARATOR, hideParamSyntax = true)
     List<String> securityOpts = List.of();
 
     @Option(names = {"--bind"}, description = "Host address to publish the API port on, such as 127.0.0.1, and on AWS the web console too (default: every interface). An address other than 127.0.0.1 or 0.0.0.0 also needs --endpoint", paramLabel = "<address>")
@@ -115,13 +117,26 @@ public class StartCommand implements Callable<Integer> {
     public static StartCommand resolvedFor(ProductProfile product,
                                            ProfileDefaultValueProvider provider,
                                            String profileName, DockerClient docker) {
+        return parsed(product, provider, docker, "--profile", profileName);
+    }
+
+    /**
+     * {@link #resolvedFor} without a {@code --profile}: the product's default profile, if there is
+     * one, applied the way {@code start --container <container>} would.
+     */
+    public static StartCommand resolvedForDefault(ProductProfile product,
+                                                  ProfileDefaultValueProvider provider,
+                                                  String container, DockerClient docker) {
+        return parsed(product, provider, docker, "--container", container);
+    }
+
+    private static StartCommand parsed(ProductProfile product, ProfileDefaultValueProvider provider,
+                                       DockerClient docker, String... args) {
         StartCommand start = new StartCommand(product, docker);
-        if (profileName != null) {
-            new CommandLine(start)
-                    .setCaseInsensitiveEnumValuesAllowed(true)
-                    .setDefaultValueProvider(provider)
-                    .parseArgs("--profile", profileName);
-        }
+        new CommandLine(start)
+                .setCaseInsensitiveEnumValuesAllowed(true)
+                .setDefaultValueProvider(provider)
+                .parseArgs(args);
         return start;
     }
 
@@ -175,6 +190,8 @@ public class StartCommand implements Callable<Integer> {
 
     public String bind() { return bind; }
 
+    public List<String> securityOpts() { return List.copyOf(securityOpts); }
+
     /**
      * The resource namespace this instance passes to the emulator, which scopes the child
      * containers and volumes it launches (Lambda, ECS, Cloud Run, Service Bus, ...) and its
@@ -208,14 +225,8 @@ public class StartCommand implements Callable<Integer> {
             // Anything else used to fall through to a pull, so a typo silently meant "always".
             return "Invalid --pull '" + pull + "'.\nUse always, missing or never.";
         }
-        for (String option : securityOpts) {
-            int equals = option.indexOf('=');
-            int colon = option.indexOf(':');
-            int separator = equals < 0 ? colon : colon < 0 ? equals : Math.min(equals, colon);
-            if (option.isBlank() || (!"no-new-privileges".equals(option) && separator <= 0)) {
-                return "Invalid --security-opt value.\nUse name=value, name:value, or no-new-privileges.";
-            }
-        }
+        String invalidSecurityOpt = securityOptError(securityOpts);
+        if (invalidSecurityOpt != null) return invalidSecurityOpt;
         // A blank one too: '--bind "$ADDR"' with ADDR unset must not mean every interface.
         if (bind != null && bindHost() == null) {
             return "Invalid --bind '" + bind + "'.\nPass one IP address, such as 127.0.0.1, or leave --bind out to publish on every interface.";
@@ -237,6 +248,19 @@ public class StartCommand implements Callable<Integer> {
             return "--security-opt seccomp= takes the path of a profile file, not the profile itself.\n"
                     + "Run '" + prefix + " start" + global.instanceSelector() + " --security-opt seccomp=<file>', after '"
                     + prefix + " stop" + global.instanceSelector() + " --remove' if the container exists.";
+        }
+        return null;
+    }
+
+    /** Why {@code options} are not {@code --security-opt} values, or {@code null}. */
+    public static String securityOptError(List<String> options) {
+        for (String option : options) {
+            int equals = option.indexOf('=');
+            int colon = option.indexOf(':');
+            int separator = equals < 0 ? colon : colon < 0 ? equals : Math.min(equals, colon);
+            if (option.isBlank() || (!"no-new-privileges".equals(option) && separator <= 0)) {
+                return "Invalid --security-opt value.\nUse name=value, name:value, or no-new-privileges.";
+            }
         }
         return null;
     }
