@@ -69,7 +69,8 @@ public class OciEnvCommand implements Callable<Integer> {
         clients.put("logging", List.of("oci_logging.LoggingManagementClient"));
         clients.put("nosql", List.of("oci_nosql.NosqlClient"));
         clients.put("dns", List.of("oci_dns.DnsClient"));
-        clients.put("mysql", List.of("oci_mysql.DbSystemClient", "oci_mysql.MysqlaasClient", "oci_mysql.WorkRequestsClient"));
+        clients.put("mysql", List.of("oci_mysql.DbSystemClient", "oci_mysql.DbBackupsClient",
+                "oci_mysql.MysqlaasClient", "oci_mysql.WorkRequestsClient"));
         clients.put("containerinstances", List.of("oci_container_instances.ContainerInstanceClient"));
         clients.put("database", List.of("oci_database.DatabaseClient"));
         clients.put("redis", List.of("oci_redis.RedisClusterClient"));
@@ -79,6 +80,7 @@ public class OciEnvCommand implements Callable<Integer> {
         // floci-oci serves block volumes from its compute service.
         clients.put("compute", List.of("oci_core.ComputeClient", "oci_core.BlockstorageClient"));
         clients.put("recovery", List.of("oci_recovery.DatabaseRecoveryClient"));
+        clients.put("integration", List.of("oci_integration.IntegrationInstanceClient"));
         // Served, but floci-oci's Terraform suite routes no client for it yet.
         clients.put("governancerules", List.of());
         return Collections.unmodifiableMap(clients);

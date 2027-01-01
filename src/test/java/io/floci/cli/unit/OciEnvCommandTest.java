@@ -21,7 +21,7 @@ class OciEnvCommandTest {
 
     /**
      * The clients floci-oci's own Terraform suite routes, in its order: floci-oci
-     * compatibility-tests/compat-terraform/test/test_helper/common-setup.bash (main 5a567be1).
+     * compatibility-tests/compat-terraform/test/test_helper/common-setup.bash (main 16e2db68).
      * A service floci-oci adds lands here and in OciEnvCommand.TERRAFORM_CLIENTS together.
      */
     private static final List<String> SUITE_CLIENTS = List.of(
@@ -48,6 +48,7 @@ class OciEnvCommandTest {
                 "oci_nosql.NosqlClient",
                 "oci_dns.DnsClient",
                 "oci_mysql.DbSystemClient",
+                "oci_mysql.DbBackupsClient",
                 "oci_mysql.MysqlaasClient",
                 "oci_mysql.WorkRequestsClient",
                 "oci_container_instances.ContainerInstanceClient",
@@ -59,7 +60,8 @@ class OciEnvCommandTest {
                 "oci_load_balancer.LoadBalancerClient",
                 "oci_core.ComputeClient",
                 "oci_core.BlockstorageClient",
-                "oci_recovery.DatabaseRecoveryClient");
+                "oci_recovery.DatabaseRecoveryClient",
+                "oci_integration.IntegrationInstanceClient");
 
     private record Run(int exit, String out, String err) {}
 
@@ -131,10 +133,10 @@ class OciEnvCommandTest {
 
     @Test
     void everyServiceFlociOciRegistersIsKnown() {
-        String[] registered = {"apigateway", "artifacts", "compute", "containerinstances", "database", "dns", "events",
-                "functions", "governancerules", "identity", "kms", "loadbalancer", "logging", "monitoring", "mysql",
-                "networking", "nosql", "notifications", "objectstorage", "oke", "organizations", "psql", "queue",
-                "recovery", "redis", "streaming", "vault"};
+        String[] registered = {"apigateway", "artifacts", "compute", "containerinstances", "database", "dns",
+                "events", "functions", "governancerules", "identity", "integration", "kms", "loadbalancer", "logging",
+                "monitoring", "mysql", "networking", "nosql", "notifications", "objectstorage", "oke",
+                "organizations", "psql", "queue", "recovery", "redis", "streaming", "vault"};
         assertEquals(List.of(), OciEnvCommand.unrouted(registered));
         assertEquals(registered.length, OciEnvCommand.TERRAFORM_CLIENTS.size(), Arrays.toString(registered));
     }
