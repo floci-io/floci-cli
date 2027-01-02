@@ -9,7 +9,9 @@ import io.floci.cli.output.Printer;
 import io.floci.cli.output.ShellExport;
 import picocli.CommandLine.*;
 
+import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,8 +27,14 @@ import java.util.concurrent.Callable;
 )
 public class GcpEnvCommand implements Callable<Integer> {
 
+    private static final int DEFAULT_PORT = 4588;
+    private static final int HTTPS_DEFAULT_PORT = 443;
+
     private static final Set<String> ALL_SERVICES =
             Set.of("gcs", "pubsub", "firestore", "datastore", "secretmanager", "iam", "firebaseauth");
+
+    private record ParsedEndpoint(String gcsUrl, String hostPort) {
+    }
 
     @Mixin
     GlobalOptions global = new GlobalOptions(ProductProfile.GCP);
@@ -63,14 +71,12 @@ public class GcpEnvCommand implements Callable<Integer> {
             }
         }
         String effectiveEndpoint = global.resolvedEndpoint(docker, printer::warn);
-        String host = extractHost(effectiveEndpoint);
-        int port = extractPort(effectiveEndpoint);
-        String hostPort = host + ":" + port;
+        ParsedEndpoint parsedEndpoint = parseEndpoint(effectiveEndpoint);
 
         Map<String, String> vars = new LinkedHashMap<>();
         for (String svc : requestedServices) {
             String name = envVarName(svc);
-            String value = buildValue(svc, host, port, hostPort);
+            String value = buildValue(svc, parsedEndpoint);
             vars.put(name, value);
         }
 
@@ -114,29 +120,45 @@ public class GcpEnvCommand implements Callable<Integer> {
         };
     }
 
-    private String buildValue(String service, String host, int port, String hostPort) {
+    private String buildValue(String service, ParsedEndpoint endpoint) {
         // GCS SDK expects a full URL; the rest expect host:port
         if ("gcs".equals(service)) {
-            return "http://" + hostPort;
+            return endpoint.gcsUrl();
         }
-        return hostPort;
+        return endpoint.hostPort();
     }
 
-    private String extractHost(String endpoint) {
-        try {
-            String h = URI.create(endpoint).getHost();
-            return h != null ? h : "localhost";
-        } catch (Exception e) {
-            return "localhost";
+    private static ParsedEndpoint parseEndpoint(String endpoint) {
+        String defaultHostPort = "localhost:" + DEFAULT_PORT;
+        ParsedEndpoint fallback = new ParsedEndpoint("http://" + defaultHostPort, defaultHostPort);
+        if (endpoint == null || endpoint.isBlank()) {
+            return fallback;
         }
-    }
-
-    private int extractPort(String endpoint) {
         try {
-            int p = URI.create(endpoint).getPort();
-            return p == -1 ? 4588 : p;
-        } catch (Exception e) {
-            return 4588;
+            // A path, query or fragment can hold "://" too, and that is no scheme.
+            String url = endpoint.trim().replaceFirst("^(?![^/?#]*://)", "http://");
+            int schemeEnd = url.indexOf("://");
+            String scheme = url.substring(0, schemeEnd).toLowerCase(Locale.ROOT);
+            // URL accepts Compose hostnames with underscores; URI cannot split their authority.
+            // Parse authority with http:// because URL rejects unknown schemes.
+            URL parsed = URL.of(URI.create("http://" + url.substring(schemeEnd + 3)), null);
+            String host = parsed.getHost();
+            if (host == null || host.isBlank()) {
+                host = "localhost";
+            }
+            int explicitPort = parsed.getPort();
+            String path = parsed.getPath() == null ? "" : parsed.getPath().replaceAll("/+$", "");
+            if (explicitPort > 0) {
+                String hostPort = host + ":" + explicitPort;
+                return new ParsedEndpoint(scheme + "://" + hostPort + path, hostPort);
+            }
+            if ("https".equals(scheme)) {
+                return new ParsedEndpoint("https://" + host + path, host + ":" + HTTPS_DEFAULT_PORT);
+            }
+            String hostPort = host + ":" + DEFAULT_PORT;
+            return new ParsedEndpoint(scheme + "://" + hostPort + path, hostPort);
+        } catch (IllegalArgumentException | MalformedURLException e) {
+            return fallback;
         }
     }
 }
